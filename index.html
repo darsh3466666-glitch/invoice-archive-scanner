@@ -8472,8 +8472,8 @@ function handleToolAction(tool) {
     const doc=targetDoc||d;
     if(doc&&doc.pages){let n=0;
       for(const p of doc.pages){try{const pts=await detectCornersForPage(p);if(pts){const xs=pts.map(q=>q.x),ys=pts.map(q=>q.y),m=0.006;
-        p.crop={l:clamp(Math.round((Math.min(...xs)-m)*100),0,45),r:clamp(Math.round((1-Math.max(...xs)-m)*100),0,45),
-                t:clamp(Math.round((Math.min(...ys)-m)*100),0,45),b:clamp(Math.round((1-Math.max(...ys)-m)*100),0,45)};p.autoCropFailed=false;n++;}
+        p.crop={l:clamp(Math.round((Math.min(...xs)-0.02)*100),0,45),r:clamp(Math.round((1-Math.max(...xs)-0.02)*100),0,45),
+                t:clamp(Math.round((Math.min(...ys)-0.04)*100),0,45),b:clamp(Math.round((1-Math.max(...ys)-0.025)*100),0,45)};p.autoCropFailed=false;n++;}
         else p.autoCropFailed=true;}catch(e){p.autoCropFailed=true;}}
       await saveDoc(doc);if(currentId===doc.id)renderPages();
       if(n)toast('قُصّت الحواف تلقائيًا ✓');}
