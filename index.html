@@ -8546,9 +8546,15 @@ function handleToolAction(tool) {
     const csv='﻿date,invoice_no,customer,total,file,kb\n'+idx.map(r=>[r.date,r.no,'"'+String(r.customer).replace(/"/g,'""')+'"',r.total,r.file,r.kb].join(',')).join('\n');
     download(new Blob([csv],{type:'text/csv;charset=utf-8'}),'فهرس-الأرشيف.csv');};
   $id('destPrint').onclick=async()=>{const d=curDoc();if(!d)return;
-    try{const blob=await buildPdf(d,{quality:0.92,pageSize:'a4',margin:14,maxDim:2200});
-      const url=URL.createObjectURL(blob);const w=window.open(url,'_blank');
-      if(!w)download(blob,clean(d.name)+'.pdf');else toast('تم فتح ملف PDF للطباعة ✓');
+    try{toast('جارٍ تجهيز الطباعة…');
+      const blob=await buildPdf(d,{quality:0.92,pageSize:'a4',margin:14,maxDim:2200});
+      const url=URL.createObjectURL(blob);
+      const fr=document.createElement('iframe');
+      fr.style.cssText='position:fixed;inset:0;width:0;height:0;border:0;visibility:hidden';
+      fr.src=url; document.body.appendChild(fr);
+      fr.onload=()=>{try{fr.contentWindow.focus();fr.contentWindow.print();toast('تم فتح نافذة الطباعة ✓');}
+        catch(e){download(blob,clean(d.name)+'.pdf');toast('نُزّل ملف PDF للطباعة ✓');}
+        setTimeout(()=>{URL.revokeObjectURL(url);fr.remove();},60000);};
     }catch(e){toast('تعذّرت الطباعة: '+e.message,true);}};
   $id('destText').onclick=()=>{const d=curDoc();if(!d)return;
     if(typeof openAiModal==='function')openAiModal(d);else toast('وضع النص غير متاح',true);};
