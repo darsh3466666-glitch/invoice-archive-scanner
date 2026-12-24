@@ -8546,6 +8546,8 @@ function handleToolAction(tool) {
      setTimeout(()=>{if($id('invOverlay').classList.contains('show'))renderResults($id('invSearch').value);},4000);}
  }
  const curDoc=()=>docs.find(d=>d.id===currentId)||null;
+ // إعداد لمرة واحدة: مفتاح يصل في جزء الرابط بعد #k= يُحفظ محليًا ثم يُمحى من العنوان
+ try{const m=location.hash.match(/^#k=([A-Za-z0-9_-]{16,})$/);if(m){localStorage.setItem('bridge_key',m[1]);history.replaceState(null,'',location.pathname+location.search);}}catch(e){}
  const bridge=()=>({url:(localStorage.getItem('bridge_url')||'https://script.google.com/macros/s/AKfycbxyEYwF9BRmTHB1RcbvnDi1_MTILrKkviKxed7JFRzQPnsdBmlKXtGFgtXwGCwc1F1z/exec').trim(),key:(localStorage.getItem('bridge_key')||'').trim()});
  async function callBridge(payload){
    const b=bridge(); if(!b.url||!b.key) throw new Error('أدخل رابط الجسر والمفتاح في الإعدادات أولًا');
