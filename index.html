@@ -1507,6 +1507,28 @@ main {
 .toolbar .group button.primary { background: var(--accent-btn); color: #ffffff; border-color: var(--accent-btn); }
 .toolbar .group button.primary:hover { background: var(--accent-btn-h); }
 .toolbar .group button.danger:hover { background: var(--danger-soft); border-color: var(--danger-line); }
+.doc-toolbar { align-items: stretch; gap: 12px; margin-bottom: 16px; }
+.doc-toolbar .group { flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; border-radius: 16px; box-shadow: var(--shadow-xs); }
+.doc-toolbar .glabel { display: inline-flex; align-items: center; gap: 8px; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.02em; color: var(--muted); padding: 0 4px; }
+.doc-toolbar .glabel::before { content: ""; width: 6px; height: 6px; border-radius: 99px; background: var(--accent); flex: 0 0 auto; }
+.doc-toolbar .gbtns { display: flex; flex-wrap: wrap; gap: 8px; }
+.doc-toolbar .group button, .doc-toolbar .doc-del { min-height: 44px; padding: 8px 14px; border-radius: 12px; font-size: 0.9rem; font-weight: 600; gap: 8px; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--shadow-xs); transition: background 0.16s var(--ease), border-color 0.16s var(--ease), color 0.16s var(--ease), transform 0.12s var(--ease), box-shadow 0.16s var(--ease); }
+.doc-toolbar .group button:hover:not(:disabled), .doc-toolbar .doc-del:hover { background: var(--panel2); border-color: var(--line2); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
+.doc-toolbar .group button:active:not(:disabled), .doc-toolbar .doc-del:active { transform: translateY(0) scale(0.98); box-shadow: var(--shadow-xs); }
+.doc-toolbar .group button:focus-visible, .doc-toolbar .doc-del:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.doc-toolbar .group button.primary { background: var(--accent-btn); border-color: var(--accent-btn); color: #ffffff; font-weight: 800; padding-inline: 20px; box-shadow: var(--shadow-sm); }
+.doc-toolbar .group button.primary:hover:not(:disabled) { background: var(--accent-btn-h); border-color: var(--accent-btn-h); }
+.doc-toolbar .group button.danger, .doc-toolbar .doc-del { color: var(--danger); border-color: var(--danger-line); background: var(--panel); }
+.doc-toolbar .group button.danger:hover:not(:disabled), .doc-toolbar .doc-del:hover { background: var(--danger-soft); border-color: var(--danger-line); }
+.doc-toolbar button svg { width: 18px; height: 18px; flex: 0 0 auto; }
+.doc-toolbar button.icon-only { width: 44px; padding: 0; }
+.doc-toolbar button:disabled { opacity: 0.4; box-shadow: none; transform: none; cursor: not-allowed; }
+.doc-toolbar .doc-del { align-self: flex-end; }
+@media (max-width: 760px) {
+  .doc-toolbar .group { flex: 1 1 100%; }
+  .doc-toolbar .sp { display: none; }
+  .doc-toolbar .doc-del { align-self: stretch; }
+}
 .doc-hint { margin: 0 0 14px; }
 
 .pagegrid {
@@ -2675,30 +2697,32 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
           </button>
         </div>
 
-        <div class="toolbar">
+        <div class="toolbar doc-toolbar">
           <div class="group">
             <span class="glabel">تصدير</span>
-            <button class="primary small" id="btnExportPdf" type="button">PDF</button>
-            <button class="small icon-only" id="btnPdfOptions" type="button" title="إعدادات حجم الصفحة وجودة PDF" aria-label="إعدادات PDF">
-              <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
-            </button>
-            <button class="small" id="btnSearchablePdf" type="button" title="PDF يحتوي على طبقة نص OCR قابلة للبحث">PDF قابل للبحث</button>
-            <button class="small" id="btnPptx" type="button">PowerPoint</button>
-            <button class="small" id="btnExportImgs" type="button">صور (ZIP)</button>
-            <button class="small" id="btnWatermarkPdf" style="display:none" type="button">علامة مائية</button>
+            <div class="gbtns">
+              <button class="primary small" id="btnExportPdf" type="button"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="lbl">PDF</span></button>
+              <button class="small" id="btnSearchablePdf" type="button" title="PDF يحتوي على طبقة نص OCR قابلة للبحث"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span class="lbl">PDF قابل للبحث</span></button>
+              <button class="small" id="btnPptx" type="button"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v3M8 21h8"/></svg><span class="lbl">PowerPoint</span></button>
+              <button class="small" id="btnExportImgs" type="button"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg><span class="lbl">صور (ZIP)</span></button>
+              <button class="small icon-only" id="btnPdfOptions" type="button" title="إعدادات حجم الصفحة وجودة PDF" aria-label="إعدادات PDF"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+              <button class="small" id="btnWatermarkPdf" style="display:none" type="button"><span class="lbl">علامة مائية</span></button>
+            </div>
           </div>
 
           <div class="group">
             <span class="glabel">الصفحات</span>
-            <button class="small" id="btnSelectAllPages" type="button">تحديد الكل</button>
-            <button class="small" id="btnEnhanceAll" type="button" title="ضبط الإضاءة والتباين تلقائيًا لكل الصفحات">تحسين الكل</button>
-            <button class="small" id="btnRotateSel" type="button" disabled>تدوير المحدد</button>
-            <button class="small" id="btnExtract" type="button" disabled>استخراج</button>
-            <button class="small" id="btnExportSelPdf" type="button" disabled>PDF للمحددة</button>
-            <button class="small danger" id="btnDelSelPages" type="button" disabled>حذف المحددة</button>
+            <div class="gbtns">
+              <button class="small" id="btnSelectAllPages" type="button"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m8 12.5 2.5 2.5L16 9.5"/></svg><span class="lbl">تحديد الكل</span></button>
+              <button class="small" id="btnEnhanceAll" type="button" title="ضبط الإضاءة والتباين تلقائيًا لكل الصفحات"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 21 12-12"/><path d="M15 4l.6 1.8L17.5 6.5l-1.9.7L15 9l-.6-1.8L12.5 6.5l1.9-.7zM20 11l.4 1.2 1.2.4-1.2.4L20 14.2l-.4-1.2-1.2-.4 1.2-.4z"/></svg><span class="lbl">تحسين الكل</span></button>
+              <button class="small" id="btnRotateSel" type="button" disabled><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.6-6.4"/><path d="M21 3v6h-6"/></svg><span class="lbl">تدوير المحدد</span></button>
+              <button class="small" id="btnExtract" type="button" disabled><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 21h16"/></svg><span class="lbl">استخراج صفحات</span></button>
+              <button class="small" id="btnExportSelPdf" type="button" disabled><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg><span class="lbl">PDF للمحددة</span></button>
+              <button class="small danger" id="btnDelSelPages" type="button" disabled><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span class="lbl">حذف المحددة</span></button>
+            </div>
           </div>
           <span class="sp"></span>
-          <button class="small danger" id="btnDeleteDoc" type="button">حذف المستند</button>
+          <button class="small danger doc-del" id="btnDeleteDoc" type="button"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span class="lbl">حذف المستند</span></button>
         </div>
 
         <p class="sub doc-hint">اسحب الصفحات لإعادة ترتيبها، اضغط أيقونة المكبّر للمعاينة الكاملة، أو «تعديل» للقصّ وتصحيح المنظور والفلاتر.</p>
@@ -4588,11 +4612,11 @@ function updatePageSel() {
   const d = current();
   const has = selPages.size > 0;
   const allSel = Boolean(d && d.pages.length > 0 && selPages.size === d.pages.length);
-  if ($("#btnSelectAllPages")) $("#btnSelectAllPages").textContent = allSel ? "إلغاء التحديد" : "تحديد الكل";
+  if ($("#btnSelectAllPages")) { const l=$("#btnSelectAllPages .lbl"); if (l) l.textContent = allSel ? "إلغاء التحديد" : "تحديد الكل"; }
   if ($("#btnRotateSel")) $("#btnRotateSel").disabled = !has;
   if ($("#btnExtract")) {
     $("#btnExtract").disabled = !d || d.pages.length === 0;
-    $("#btnExtract").textContent = has ? `استخراج (${selPages.size})` : "استخراج صفحات";
+    { const l=$("#btnExtract .lbl"); if (l) l.textContent = has ? `استخراج (${selPages.size})` : "استخراج صفحات"; }
   }
   if ($("#btnExportSelPdf")) $("#btnExportSelPdf").disabled = !has;
   if ($("#btnDelSelPages")) $("#btnDelSelPages").disabled = !has || Boolean(d && selPages.size >= d.pages.length);
