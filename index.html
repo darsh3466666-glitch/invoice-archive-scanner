@@ -8586,6 +8586,7 @@ function handleToolAction(tool) {
    const rows=XLSX.utils.sheet_to_json(ws,{range:2,defval:''});
    invoices=parseInvoices(rows);
    localStorage.setItem('scanner_invoices',JSON.stringify(invoices));
+   try{localStorage.setItem('scanner_invoices_at',String(Date.now()));}catch(e){}
    $id('bridgeStatus').textContent='تم تحميل '+invoices.length+' فاتورة، الملف محدَّث بتاريخ '+new Date(j.updated).toLocaleString('ar-EG');
    renderResults('');
  }
@@ -8645,11 +8646,15 @@ function handleToolAction(tool) {
    showAssigned(); renderResults('');
    const det=$id('bridgeDetails'); if(det)det.open=!!openSettings;
    $id('invOverlay').classList.add('show');
+   // تحديث تلقائي: قائمة فارغة أو أقدم من نصف ساعة تُجلب من الشيت دون زر
+   try{const at=Number(localStorage.getItem('scanner_invoices_at')||0);
+     if(bridge().key&&(!invoices.length||Date.now()-at>30*60*1000))
+       loadInvoices().catch(e=>{$id('bridgeStatus').textContent='خطأ: '+e.message;});}catch(e){}
  }
  const oldBtn=$id('destArchive');
  if(oldBtn)oldBtn.onclick=()=>{if(!curDoc()){toast('افتح مستندًا ممسوحًا أولًا',true);return;} openArchive(false);};
  const homeBtn=$id('btnArchiveHome');
- if(homeBtn)homeBtn.onclick=()=>openArchive(true);
+ if(homeBtn)homeBtn.onclick=()=>openArchive(false);
  $id('invClose').onclick=()=>{const o=$id('invOverlay');if(o)o.classList.remove('show');};
  $id('invSearch').oninput=e=>renderResults(e.target.value);
  $id('bridgeSave').onclick=async()=>{const u=$id('bridgeUrl').value.trim(),k=$id('bridgeKey').value.trim();
