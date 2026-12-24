@@ -2309,10 +2309,6 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
         <span>أرشفة الفواتير</span>
       </button>
       <div id="syncStatusSide" style="padding:2px 14px 6px;font-size:.85rem;opacity:.75">بانتظار الاتصال</div>
-      <button class="navbtn" type="button" id="batchToggle" aria-pressed="false">
-        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/></svg>
-        <span id="batchToggleLabel">كل صورة فاتورة مستقلة: متوقف</span>
-      </button>
     </nav>
 
     <div class="side-bottom-card">
@@ -6181,7 +6177,7 @@ if ($("#toolPickOverlay")) $("#toolPickOverlay").addEventListener("click", e => 
    (no in-page live stream, which needs HTTPS on a local file).
    ========================================================================= */
 let camTarget = null;
-let batchInvoiceMode = false;
+let batchInvoiceMode = true; // كل صورة فاتورة مستقلة دائمًا
 
 function openCamera(targetDoc) {
   camTarget = targetDoc || null;
@@ -6191,15 +6187,6 @@ function openCamera(targetDoc) {
 
 if ($("#btnScan")) $("#btnScan").onclick = () => openCamera(null);
 if ($("#btnScanAdd")) $("#btnScanAdd").onclick = () => openCamera(current());
-if ($("#batchToggle")) {
-  $("#batchToggle").onclick = () => {
-    batchInvoiceMode = !batchInvoiceMode;
-    $("#batchToggle").classList.toggle("on", batchInvoiceMode);
-    $("#batchToggle").setAttribute("aria-pressed", String(batchInvoiceMode));
-    const label = $("#batchToggleLabel");
-    if (label) label.textContent = "كل صورة فاتورة مستقلة: " + (batchInvoiceMode ? "يعمل" : "متوقف");
-  };
-}
 if ($("#nativeCamInput")) {
   $("#nativeCamInput").onchange = async e => {
     const files = e.target.files;
