@@ -3811,6 +3811,22 @@ function applyPaperWhiten(ctx, w, h) {
   ctx.putImageData(imgData, 0, 0);
 }
 
+function applySharpen(ctx, w, h, amount) {
+  if (w < 3 || h < 3 || w * h > 8000000) return;
+  const src = ctx.getImageData(0, 0, w, h);
+  const out = ctx.createImageData(w, h);
+  const s = src.data, o = out.data, k = amount;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (x === 0 || y === 0 || x === w - 1 || y === h - 1) { o[i]=s[i]; o[i+1]=s[i+1]; o[i+2]=s[i+2]; o[i+3]=s[i+3]; continue; }
+    for (let c = 0; c < 3; c++) {
+      const v = s[i+c] * (1 + 4*k) - k * (s[i-4+c] + s[i+4+c] + s[i-w*4+c] + s[i+w*4+c]);
+      o[i+c] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+    o[i+3] = s[i+3];
+  }
+  ctx.putImageData(out, 0, 0);
+}
 async function processPage(page, maxDim, opts) {
   const img = await loadPageSourceImg(page);
   const rot = ((Number(page.rotation) || 0) % 360 + 360) % 360;
@@ -3847,14 +3863,14 @@ async function processPage(page, maxDim, opts) {
   let satMul = 1;
   let grayMode = false;
 
-  if (filter === "magic") { ctMul *= 1.14; satMul = 1.24; brMul *= 1.02; }
+  if (filter === "magic") { ctMul *= 1.18; satMul = 1.28; brMul *= 1.01; }
   else if (filter === "gray") { grayMode = true; ctMul *= 1.14; }
   else if (filter === "whiten") { ctMul *= 1.08; satMul = 1.16; }
 
   const useCanvasFilter = SUPPORTS_CTX_FILTER && !(opts && opts.forceOriginal && brPct === 100 && ctPct === 100);
   if (useCanvasFilter) {
     let f = `brightness(${brPct}%) contrast(${ctPct}%)`;
-    if (filter === "magic") f += " contrast(114%) saturate(124%) brightness(102%)";
+    if (filter === "magic") f += " contrast(118%) saturate(128%) brightness(101%)";
     else if (filter === "gray") f += " grayscale(100%) contrast(114%)";
     else if (filter === "whiten") f += " contrast(108%) saturate(116%)";
     ctx.filter = f;
@@ -3876,6 +3892,7 @@ async function processPage(page, maxDim, opts) {
 
   if (filter === "bw") applyAdaptiveBW(ctx, cv.width, cv.height, page.contrast || 0);
   else if (filter === "whiten") applyPaperWhiten(ctx, cv.width, cv.height);
+  else if (filter === "magic") { applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.35); }
   return cv;
 }
 
