@@ -1793,15 +1793,22 @@ main {
 }
 .edit-quickbar { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
 .edit-side { max-height: 68vh; overflow-y: auto; padding-inline-end: 4px; }
-.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 12px; }
-.filters button { font-size: 0.82rem; min-height: 34px; padding: 4px 8px; }
-.filters button.span2 { grid-column: span 2; }
+.filters { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 10px; }
+.filters button {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  aspect-ratio: 1 / 1.08; min-height: 74px; padding: 8px 3px; border-radius: 14px;
+  font-size: 0.78rem; line-height: 1.35; text-align: center;
+}
+.filters button svg { width: 27px; height: 27px; flex: 0 0 auto; }
 .filters button.on {
   background: var(--accent-soft);
-  border-color: var(--accent);
+  border: 2px solid var(--accent);
   font-weight: 700;
   color: var(--accent-text);
 }
+.filter-apply-all { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; margin-bottom: 12px; cursor: pointer; }
+.filter-apply-all input { width: 19px; height: 19px; accent-color: var(--accent); margin: 0; }
+@media (max-width: 380px) { .filters { grid-template-columns: repeat(2, 1fr); } }
 .auto-tools { display: grid; gap: 6px; margin-bottom: 12px; }
 .auto-tools button { justify-content: flex-start; font-size: 0.83rem; }
 .auto-tools svg { color: var(--accent-btn); }
@@ -2817,12 +2824,16 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
 
         <p class="ctl-head">الفلاتر</p>
         <div class="filters" id="filterBtns">
-          <button type="button" data-f="original">الأصلي</button>
-          <button type="button" data-f="magic">ماجيك</button>
-          <button type="button" data-f="whiten">تبييض الورق</button>
-          <button type="button" data-f="gray">رمادي</button>
-          <button type="button" data-f="bw" class="span2">أبيض وأسود ذكي (مقاوم للظل)</button>
+          <button type="button" data-f="original"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span>الأصلي</span></button>
+          <button type="button" data-f="magic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l2.2 5.3L20 10l-5.8 1.7L12 17l-2.2-5.3L4 10l5.8-1.7z"/><path d="M18.5 16.5l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg><span>تحسين</span></button>
+          <button type="button" data-f="light"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M19.1 4.9l-1.8 1.8M6.7 17.3l-1.8 1.8"/></svg><span>تفتيح</span></button>
+          <button type="button" data-f="pro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L15.5 8.5"/><path d="M14 4l.9 2.1L17 7l-2.1.9L14 10l-.9-2.1L11 7l2.1-.9z"/><path d="M19 11l.7 1.8L21.5 13.5l-1.8.7L19 16l-.7-1.8-1.8-.7 1.8-.7z"/></svg><span>الأداة السحرية الاحترافية</span></button>
+          <button type="button" data-f="bw"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg><span>أبيض وأسود</span></button>
+          <button type="button" data-f="noshadow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M4 18L20 6" opacity=".45"/><circle cx="17.5" cy="17.5" r="4.5" fill="var(--surface,#fff)"/><path d="M15.8 15.8l3.4 3.4M19.2 15.8l-3.4 3.4"/></svg><span>بدون ظلال</span></button>
+          <button type="button" data-f="nohand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 17c3-6 5-8 7-8 1.6 0 1 3.4 2.6 3.4C15.4 12.4 16 9 18 9c1.4 0 2 1.6 2 3.4"/><path d="M4 21h16"/><path d="M5 4l14 14" opacity=".55"/></svg><span>محو الكتابة اليدوية</span></button>
+          <button type="button" data-f="save"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v10"/><path d="M7.5 9.5L12 14l4.5-4.5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg><span>توفير</span></button>
         </div>
+        <label class="filter-apply-all"><input type="checkbox" id="filterApplyAll" checked><span>تطبيق على الكل</span></label>
 
         <div class="ctl"><label>السطوع <span id="brVal">0</span></label><input type="range" id="brRange" min="-60" max="60" value="0"></div>
         <div class="ctl"><label>التباين <span id="ctVal">0</span></label><input type="range" id="ctRange" min="-60" max="60" value="0"></div>
@@ -3314,7 +3325,7 @@ function toggleTheme() {
    Automatic v1 Base64 migration & safe image MIME validation
    ========================================================================= */
 const ALLOWED_IMG_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
-const VALID_FILTERS = new Set(["original", "magic", "whiten", "gray", "bw"]);
+const VALID_FILTERS = new Set(["original", "magic", "whiten", "gray", "bw", "light", "pro", "noshadow", "nohand", "save"]);
 const VALID_ROTATIONS = new Set([0, 90, 180, 270]);
 const CORE_PAGE_SEP = "\n\n——— صفحة جديدة ———\n\n";
 
@@ -3827,6 +3838,23 @@ function applySharpen(ctx, w, h, amount) {
   }
   ctx.putImageData(out, 0, 0);
 }
+function applyInkSuppress(ctx, w, h) {
+  if (w * h > 8000000) return;
+  const imgData = ctx.getImageData(0, 0, w, h);
+  const px = imgData.data;
+  for (let i = 0; i < px.length; i += 4) {
+    const r = px[i], g = px[i + 1], b = px[i + 2];
+    const lum = r * 0.299 + g * 0.587 + b * 0.114;
+    if (lum < 70) continue;
+    const spread = Math.max(r, g, b) - Math.min(r, g, b);
+    if (spread > 45) {
+      px[i] = r + (255 - r) * 0.75;
+      px[i + 1] = g + (255 - g) * 0.75;
+      px[i + 2] = b + (255 - b) * 0.75;
+    }
+  }
+  ctx.putImageData(imgData, 0, 0);
+}
 async function processPage(page, maxDim, opts) {
   const img = await loadPageSourceImg(page);
   const rot = ((Number(page.rotation) || 0) % 360 + 360) % 360;
@@ -3866,6 +3894,11 @@ async function processPage(page, maxDim, opts) {
   if (filter === "magic") { ctMul *= 1.18; satMul = 1.28; brMul *= 1.01; }
   else if (filter === "gray") { grayMode = true; ctMul *= 1.14; }
   else if (filter === "whiten") { ctMul *= 1.08; satMul = 1.16; }
+  else if (filter === "light") { brMul *= 1.12; ctMul *= 1.04; satMul = 1.08; }
+  else if (filter === "pro") { ctMul *= 1.24; satMul = 1.34; brMul *= 1.02; }
+  else if (filter === "noshadow") { ctMul *= 1.10; satMul = 1.12; }
+  else if (filter === "nohand") { ctMul *= 1.08; satMul = 1.10; }
+  else if (filter === "save") { grayMode = true; ctMul *= 1.12; }
 
   const useCanvasFilter = SUPPORTS_CTX_FILTER && !(opts && opts.forceOriginal && brPct === 100 && ctPct === 100);
   if (useCanvasFilter) {
@@ -3873,6 +3906,11 @@ async function processPage(page, maxDim, opts) {
     if (filter === "magic") f += " contrast(118%) saturate(128%) brightness(101%)";
     else if (filter === "gray") f += " grayscale(100%) contrast(114%)";
     else if (filter === "whiten") f += " contrast(108%) saturate(116%)";
+    else if (filter === "light") f += " brightness(112%) contrast(104%) saturate(108%)";
+    else if (filter === "pro") f += " contrast(124%) saturate(134%) brightness(102%)";
+    else if (filter === "noshadow") f += " contrast(110%) saturate(112%)";
+    else if (filter === "nohand") f += " contrast(108%) saturate(110%)";
+    else if (filter === "save") f += " grayscale(100%) contrast(112%)";
     ctx.filter = f;
   }
 
@@ -3893,6 +3931,10 @@ async function processPage(page, maxDim, opts) {
   if (filter === "bw") applyAdaptiveBW(ctx, cv.width, cv.height, page.contrast || 0);
   else if (filter === "whiten") applyPaperWhiten(ctx, cv.width, cv.height);
   else if (filter === "magic") { applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.35); }
+  else if (filter === "light") applyPaperWhiten(ctx, cv.width, cv.height);
+  else if (filter === "pro") { applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.5); }
+  else if (filter === "noshadow") { applyPaperWhiten(ctx, cv.width, cv.height); applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.25); }
+  else if (filter === "nohand") { applyPaperWhiten(ctx, cv.width, cv.height); applyInkSuppress(ctx, cv.width, cv.height); }
   return cv;
 }
 
@@ -5058,6 +5100,10 @@ if ($("#editSave")) {
     const oldId = d.pages[editIdx] ? d.pages[editIdx].id : null;
     if (oldId) invalidatePageThumb(oldId);
     d.pages[editIdx] = editDraft;
+    const applyAllEl = $("#filterApplyAll");
+    if (applyAllEl && applyAllEl.checked) {
+      d.pages.forEach(pg => { if (pg !== editDraft) { pg.filter = editDraft.filter; invalidatePageThumb(pg.id); } });
+    }
     await saveDoc(d);
     await cleanupEditCreatedBlobs(keepSrc);
     editDraft = null;
