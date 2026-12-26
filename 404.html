@@ -4012,7 +4012,7 @@ async function processPage(page, maxDim, opts) {
   else if (filter === "magic") { applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.35); }
   else if (filter === "light") applyPaperWhiten(ctx, cv.width, cv.height);
   else if (filter === "pro") { applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.5); }
-  else if (filter === "noshadow") { applyPaperWhiten(ctx, cv.width, cv.height); applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.25); }
+  else if (filter === "noshadow") { applyPaperWhiten(ctx, cv.width, cv.height); applySharpen(ctx, cv.width, cv.height, 0.25); }
   else if (filter === "nohand") { applyPaperWhiten(ctx, cv.width, cv.height); applyInkSuppress(ctx, cv.width, cv.height); }
   return cv;
 }
@@ -4080,10 +4080,15 @@ const isPdf = f => f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name |
 const isImg = f => f && /^image\/(jpeg|jpg|png|webp|gif|bmp|heic|heif)$/i.test(f.type || "");
 const baseName = n => (n || "مستند").replace(/\.[^.]+$/, "") || "مستند";
 const stampName = () => "مستند " + new Date().toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-const FILTER_NAMES = { original: "الأصلي", magic: "ماجيك", whiten: "تبييض", gray: "رمادي", bw: "أبيض وأسود" };
+const FILTER_NAMES = { original: "الأصلي", magic: "تحسين", whiten: "تبييض", gray: "رمادي", bw: "أبيض وأسود", light: "تفتيح", pro: "الأداة السحرية الاحترافية", noshadow: "بدون ظلال", nohand: "محو الكتابة اليدوية", save: "توفير" };
 
 /* ---------- Import ---------- */
 async function importFiles(files, targetDoc) {
+  window.__importing = (window.__importing || 0) + 1;
+  try { return await importFilesRun(files, targetDoc); }
+  finally { window.__importing = Math.max(0, (window.__importing || 1) - 1); }
+}
+async function importFilesRun(files, targetDoc) {
   if (window.__storageBlocked) { toast("التخزين المحلي غير متاح هنا. افتح ملف التطبيق في متصفح كروم مباشرة، وليس من معاينة Muse، ثم امسح الفاتورة", true); return null; }
   files = [...(files || [])].filter(f => isImg(f) || isPdf(f));
   if (!files.length) { toast("لم أجد صورًا صالحة أو ملفات PDF في ما أضفته", true); return null; }
@@ -4250,24 +4255,24 @@ function renderLibrary() {
     card.className = "card" + (isSel ? " sel" : "");
     card.dataset.docId = d.id;
     card.innerHTML = `
-      <div class="thumb" data-open="${d.id}">
+      <div class="thumb" data-open="${esc(d.id)}">
         <img alt="غلاف ${esc(d.name)}" loading="lazy">
         <span class="pages">${d.pages.length} صفحة</span>
         <div class="card-badges">
           ${d.signed ? '<span class="signed-badge">موقّع</span>' : ""}
           ${hasOcr ? '<span class="ocr-badge">OCR</span>' : ""}
         </div>
-        <button class="selbtn" data-sel="${d.id}" aria-label="تحديد" title="تحديد">${isSel ? "✓" : "○"}</button>
+        <button class="selbtn" data-sel="${esc(d.id)}" aria-label="تحديد" title="تحديد">${isSel ? "✓" : "○"}</button>
       </div>
       <div class="cardbody">
-        <div class="name" data-open="${d.id}" title="${esc(d.name)}">${esc(d.name)}</div>
+        <div class="name" data-open="${esc(d.id)}" title="${esc(d.name)}">${esc(d.name)}</div>
         <div class="meta">${fmtDate(d.updated)}${d.signed ? " · موقّع" : ""}</div>
         <div class="cardacts">
-          <button class="small" data-open="${d.id}" title="فتح المستند">فتح</button>
-          <button class="small" data-pdf="${d.id}" title="تصدير PDF">PDF</button>
-          <button class="small" data-sign="${d.id}" title="توقيع أو ختم">توقيع</button>
-          <button class="small" data-rename="${d.id}" title="إعادة تسمية">تسمية</button>
-          <button class="small danger" data-del="${d.id}" title="حذف المستند">حذف</button>
+          <button class="small" data-open="${esc(d.id)}" title="فتح المستند">فتح</button>
+          <button class="small" data-pdf="${esc(d.id)}" title="تصدير PDF">PDF</button>
+          <button class="small" data-sign="${esc(d.id)}" title="توقيع أو ختم">توقيع</button>
+          <button class="small" data-rename="${esc(d.id)}" title="إعادة تسمية">تسمية</button>
+          <button class="small danger" data-del="${esc(d.id)}" title="حذف المستند">حذف</button>
         </div>
       </div>`;
     frag.appendChild(card);
@@ -4639,8 +4644,8 @@ function renderPages() {
           <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></svg>
         </button>
         <span class="pnum">صفحة ${i + 1}</span>
-        <span class="pfilter-tag">${FILTER_NAMES[p.filter] || p.filter}${p.signed ? " · موقّع" : ""}</span>
-        <button class="selbtn" data-psel="${p.id}" aria-label="تحديد الصفحة" title="تحديد">${isSel ? "✓" : "○"}</button>
+        <span class="pfilter-tag">${esc(FILTER_NAMES[p.filter] || p.filter || "")}${p.signed ? " · موقّع" : ""}</span>
+        <button class="selbtn" data-psel="${esc(p.id)}" aria-label="تحديد الصفحة" title="تحديد">${isSel ? "✓" : "○"}</button>
       </div>
       <div class="pacts">
         <button data-edit="${i}">تعديل</button>
@@ -4828,17 +4833,21 @@ if ($("#btnExtract")) {
    Quick Full-Page Lightbox (with Prev/Next + Arrow Keys)
    ========================================================================= */
 let zoomIdx = 0;
+let zoomSeq = 0;
 async function showZoomPage(i) {
   const d = current();
   if (!d || !d.pages.length) return;
+  const seq = ++zoomSeq;
   zoomIdx = clamp(i, 0, d.pages.length - 1);
   if ($("#zoomTitle")) $("#zoomTitle").textContent = `${d.name} — صفحة ${zoomIdx + 1} من ${d.pages.length}`;
   if ($("#zoomPrev")) $("#zoomPrev").disabled = zoomIdx <= 0;
   if ($("#zoomNext")) $("#zoomNext").disabled = zoomIdx >= d.pages.length - 1;
   try {
-    $("#zoomImg").src = await pageDataUrl(d.pages[zoomIdx], 1800, 0.92);
+    const url = await pageDataUrl(d.pages[zoomIdx], 1800, 0.92);
+    if (seq !== zoomSeq) return;
+    $("#zoomImg").src = url;
   } catch (e) {
-    toast("تعذّر تحميل معاينة الصفحة", true);
+    if (seq === zoomSeq) toast("تعذّر تحميل معاينة الصفحة", true);
   }
 }
 async function openZoom(i) {
@@ -4859,7 +4868,7 @@ if ($("#zoomOverlay")) $("#zoomOverlay").addEventListener("click", e => { if (e.
    - Improved histogram auto-enhance + border-inset corner detection
    - Orphaned warped srcId cleanup on cancel/save
    ========================================================================= */
-let editIdx = null, editDraft = null, editOrigJson = "", previewTimer = null;
+let editIdx = null, editDraft = null, editOrigJson = "", previewTimer = null, previewSeq = 0;
 let cropActive = false, perspMode = false, perspPts = null, comparingOrig = false;
 
 function openPageEditor(i) {
@@ -4956,13 +4965,18 @@ function positionPerspOverlay() {
 
 async function refreshPreview() {
   if (!editDraft) return;
+  const seq = ++previewSeq;
+  const draft = editDraft;
   syncEditLabels();
   const img = $("#editImg");
   try {
     const opts = { ignoreCrop: true, forceOriginal: comparingOrig };
-    img.src = await pageDataUrl(editDraft, 1000, 0.88, opts);
+    const url = await pageDataUrl(draft, 1000, 0.88, opts);
+    if (seq !== previewSeq || editDraft !== draft) return;
+    img.src = url;
     if (img.decode) await img.decode().catch(() => {});
   } catch (e) {}
+  if (seq !== previewSeq || editDraft !== draft) return;
   positionCropOverlay();
   positionPerspOverlay();
 }
@@ -5053,6 +5067,7 @@ if ($("#filterBtns")) {
     if (!b || !editDraft) return;
     editDraft.filter = b.dataset.f;
     $$("#filterBtns button").forEach(x => x.classList.toggle("on", x === b));
+    if (b.dataset.f === "nohand") toast("تنبيه: محو الكتابة اليدوية قد يخفف الأختام والتوقيعات الملوّنة، راجع المعاينة قبل الحفظ", true);
     refreshPreview();
   });
 }
@@ -5199,8 +5214,13 @@ if ($("#editSave")) {
     if (oldId) invalidatePageThumb(oldId);
     d.pages[editIdx] = editDraft;
     const applyAllEl = $("#filterApplyAll");
+    let skippedSigned = 0;
     if (applyAllEl && applyAllEl.checked) {
-      d.pages.forEach(pg => { if (pg !== editDraft) { pg.filter = editDraft.filter; invalidatePageThumb(pg.id); } });
+      d.pages.forEach(pg => {
+        if (pg === editDraft) return;
+        if (pg.signed) { skippedSigned++; return; }
+        pg.filter = editDraft.filter; invalidatePageThumb(pg.id);
+      });
     }
     await saveDoc(d);
     await cleanupEditCreatedBlobs(keepSrc);
@@ -5208,7 +5228,7 @@ if ($("#editSave")) {
     editIdx = null;
     $("#editOverlay").classList.remove("show");
     renderPages();
-    toast("حُفظت تعديلات الصفحة ✓");
+    toast("حُفظت تعديلات الصفحة ✓" + (skippedSigned ? ` (لم يُطبق الفلتر على ${skippedSigned} صفحة موقّعة)` : ""));
   };
 }
 
@@ -5267,18 +5287,29 @@ if ($("#btnEnhanceAll")) {
     if (!d) return;
     pushUndo("تحسين تلقائي لكل الصفحات");
     toast("جارٍ تحليل الصفحات وتحسينها…");
-    for (const p of d.pages) {
-      try {
-        const a = await analyzePage(p);
+    const btn = $("#btnEnhanceAll");
+    if (btn) btn.disabled = true;
+    let done = 0, failed = 0, skippedSigned = 0;
+    try {
+      const staged = [];
+      for (const p of d.pages) {
+        if (p.signed) { skippedSigned++; continue; }
+        try { staged.push({ p, a: await analyzePage(p) }); }
+        catch (e) { failed++; }
+      }
+      for (const { p, a } of staged) {
         p.filter = "magic";
         p.brightness = a.brightness;
         p.contrast = a.contrast;
         invalidatePageThumb(p.id);
-      } catch (e) {}
-    }
-    await saveDoc(d);
-    renderPages();
-    toast("حُسّنت كل الصفحات تلقائيًا ✓");
+        done++;
+      }
+      if (done) await saveDoc(d);
+      renderPages();
+      if (!done && failed) toast("تعذّر تحسين الصفحات، لم يتغير شيء", true);
+      else if (failed || skippedSigned) toast(`حُسّنت ${done} صفحة${failed ? ` وتعذّرت ${failed}` : ""}${skippedSigned ? ` ولم تُمس ${skippedSigned} صفحة موقّعة` : ""}`, Boolean(failed));
+      else toast("حُسّنت كل الصفحات تلقائيًا ✓");
+    } finally { if (btn) btn.disabled = false; }
   };
 }
 
@@ -5393,7 +5424,8 @@ function solveHomography(src, dst) {
 async function warpPagePerspective(page, pts) {
   const sc = await processPage(page, 2000, { ignoreCrop: true, forceOriginal: true });
   const W = sc.width, H = sc.height;
-  const P = pts.map(p => ({ x: p.x * W, y: p.y * H }));
+  const P = (pts || []).map(p => ({ x: p.x * W, y: p.y * H }));
+  if (P.length !== 4 || P.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y))) throw new Error("زوايا غير صالحة");
   const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   let ow = Math.round(Math.max(dist(P[0], P[1]), dist(P[3], P[2])));
   let oh = Math.round(Math.max(dist(P[0], P[3]), dist(P[1], P[2])));
@@ -5402,7 +5434,7 @@ async function warpPagePerspective(page, pts) {
   oh = Math.max(60, Math.round(oh * cap));
   const dst = [{ x: 0, y: 0 }, { x: ow - 1, y: 0 }, { x: ow - 1, y: oh - 1 }, { x: 0, y: oh - 1 }];
   const h = solveHomography(dst, P);
-  if (!h) throw new Error("زوايا غير صالحة");
+  if (!h || h.some(v => !Number.isFinite(v))) throw new Error("زوايا غير صالحة");
   const sd = sc.getContext("2d").getImageData(0, 0, W, H).data;
   const oc = document.createElement("canvas");
   oc.width = ow; oc.height = oh;
@@ -5414,7 +5446,7 @@ async function warpPagePerspective(page, pts) {
       const sx = (h[0] * x + h[1] * y + h[2]) / den;
       const sy = (h[3] * x + h[4] * y + h[5]) / den;
       const oi = (y * ow + x) * 4;
-      if (sx < 0 || sy < 0 || sx >= W - 1 || sy >= H - 1) {
+      if (!Number.isFinite(sx) || !Number.isFinite(sy) || sx < 0 || sy < 0 || sx >= W - 1 || sy >= H - 1) {
         od[oi] = od[oi + 1] = od[oi + 2] = 255; od[oi + 3] = 255; continue;
       }
       const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0;
@@ -5491,6 +5523,7 @@ let signDrawingNow = false;
 let signLastPt = null;
 let signUploadedCanvas = null;
 let signBgCanvas = null;
+let signPreviewSeq = 0;
 let signBgKey = "";
 
 function setSignTab(tab) {
@@ -5636,18 +5669,22 @@ function getSignatureRect(cw, ch, sigW, sigH, pos, scalePct) {
 async function renderSignLivePreview() {
   const cv = $("#signPreviewCanvas");
   if (!cv || !signDocRef || !signDocRef.pages.length) return;
+  const seq = ++signPreviewSeq;
   const selVal = $("#signPageSelect") ? $("#signPageSelect").value : "0";
   const pageIdx = selVal === "all" ? 0 : clamp(parseInt(selVal, 10) || 0, 0, signDocRef.pages.length - 1);
   const page = signDocRef.pages[pageIdx];
   const key = page.id + "|" + pageSig(page);
   if (signBgKey !== key || !signBgCanvas) {
     try {
-      signBgCanvas = await processPage(page, 680);
+      const bg = await processPage(page, 680);
+      if (seq !== signPreviewSeq) return;
+      signBgCanvas = bg;
       signBgKey = key;
     } catch (e) {
       return;
     }
   }
+  if (seq !== signPreviewSeq) return;
   cv.width = signBgCanvas.width;
   cv.height = signBgCanvas.height;
   const ctx = cv.getContext("2d");
@@ -5819,8 +5856,13 @@ if ($("#signApply")) {
 
     pushUndo("إضافة توقيع");
     toast("جارٍ دمج التوقيع بدقة عالية…");
+    const applyBtn = $("#signApply");
+    if (applyBtn) applyBtn.disabled = true;
     const replacedSignedSrcIds = [];
+    const staged = [];
+    let applied = false;
     try {
+      // نجهّز كل الصفحات الموقعة أولًا دون لمس المستند، فلا يبقى تطبيق جزئي عند فشل صفحة
       for (const idx of idxs) {
         const p = signDocRef.pages[idx];
         const cv = await processPage(p, 2200);
@@ -5830,6 +5872,12 @@ if ($("#signApply")) {
         const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.92));
         if (!blob) throw new Error("تعذّر إنشاء صورة الصفحة الموقعة");
         const newSrcId = await putBlob("img_" + uid(), blob);
+        staged.push({ p, newSrcId, before: {
+          srcId: p.srcId, origSrcId: p.origSrcId, origPageState: p.origPageState,
+          filter: p.filter, brightness: p.brightness, contrast: p.contrast,
+          rotation: p.rotation, crop: p.crop, signed: p.signed } });
+      }
+      for (const { p, newSrcId } of staged) {
         if (p.origSrcId && p.srcId && p.srcId !== p.origSrcId) replacedSignedSrcIds.push(p.srcId);
         if (!p.origSrcId) {
           p.origSrcId = p.srcId;
@@ -5850,6 +5898,7 @@ if ($("#signApply")) {
         p.signed = true;
         invalidatePageThumb(p.id);
       }
+      applied = true;
       signDocRef.signed = true;
       signDocRef.signedAt = Date.now();
       await saveDoc(signDocRef);
@@ -5860,8 +5909,15 @@ if ($("#signApply")) {
       toast("تم تطبيق التوقيع وحُفظ في «المستندات الموقّعة» ✓");
     } catch (e) {
       console.error(e);
-      toast("تعذّر تطبيق التوقيع: " + e.message, true);
-    }
+      if (applied) {
+        // فشل الحفظ بعد التطبيق: نرجع بالصفحات لحالتها قبل التوقيع
+        for (const { p, before } of staged) { Object.assign(p, before); invalidatePageThumb(p.id); }
+        signDocRef.signed = signDocRef.pages.some(pg => pg.signed);
+        try { await saveDoc(signDocRef); } catch (e2) {}
+      }
+      await cleanupOrphanBlobs(staged.map(x => x.newSrcId));
+      toast("تعذّر تطبيق التوقيع ولم يُطبق على أي صفحة: " + e.message, true);
+    } finally { if (applyBtn) applyBtn.disabled = false; }
   };
 }
 if ($("#signRemoveFromDoc")) {
@@ -5923,8 +5979,8 @@ function renderMergeUI() {
   const pool = getMergePool();
   listEl.innerHTML = pool.length ? pool.map(d => {
     const on = mergeOrder.includes(d.id);
-    return `<label class="merge-doc-item${on ? " sel" : ""}" data-mdoc="${d.id}">
-      <input type="checkbox" ${on ? "checked" : ""} data-mchk="${d.id}">
+    return `<label class="merge-doc-item${on ? " sel" : ""}" data-mdoc="${esc(d.id)}">
+      <input type="checkbox" ${on ? "checked" : ""} data-mchk="${esc(d.id)}">
       <span class="merge-doc-name">${esc(d.name)}</span>
       <span class="doc-meta-chip">${d.pages.length} صفحة</span>
     </label>`;
@@ -5938,7 +5994,7 @@ function renderMergeUI() {
       <div class="merge-ord-acts">
         <button type="button" class="small" data-mmv="${i},-1" ${i === 0 ? "disabled" : ""} title="أعلى">↑</button>
         <button type="button" class="small" data-mmv="${i},1" ${i === chosen.length - 1 ? "disabled" : ""} title="أسفل">↓</button>
-        <button type="button" class="small danger" data-mrem="${d.id}" title="إزالة">×</button>
+        <button type="button" class="small danger" data-mrem="${esc(d.id)}" title="إزالة">×</button>
       </div>
     </div>`).join("") : '<p class="status">اختر مستندين أو أكثر من القائمة لإظهار ترتيب الدمج.</p>';
 
@@ -6128,7 +6184,7 @@ function openExtractModal(doc, preselectedIds) {
   extractSelIds = new Set(Array.isArray(preselectedIds) ? preselectedIds : []);
   const sel = $("#extractDocSelect");
   if (sel) {
-    sel.innerHTML = docs.map(d => `<option value="${d.id}" ${d.id === target.id ? "selected" : ""}>${esc(d.name)} (${d.pages.length} ص)</option>`).join("");
+    sel.innerHTML = docs.map(d => `<option value="${esc(d.id)}" ${d.id === target.id ? "selected" : ""}>${esc(d.name)} (${d.pages.length} ص)</option>`).join("");
   }
   if ($("#extractNewName")) $("#extractNewName").value = target.name + " — مستخرج";
   renderExtractPagesGrid();
@@ -6222,8 +6278,8 @@ function openToolPicker(title, sub, onPickDoc, onImportFiles) {
       listEl.innerHTML = '<p class="status">المكتبة فارغة حاليًا — استورد ملفاتك بالزر أدناه.</p>';
     } else {
       listEl.innerHTML = docs.map(d => `
-        <button type="button" class="toolpick-item" data-tpick="${d.id}">
-          <span class="toolpick-thumb"><img data-tpthumb="${d.pages[0] ? d.pages[0].id : ""}" alt=""></span>
+        <button type="button" class="toolpick-item" data-tpick="${esc(d.id)}">
+          <span class="toolpick-thumb"><img data-tpthumb="${esc(d.pages[0] ? d.pages[0].id : "")}" alt=""></span>
           <span class="toolpick-info">
             <b>${esc(d.name)}</b>
             <small>${d.pages.length} صفحة${d.signed ? " · موقّع" : ""}${docHasOcr(d) ? " · OCR" : ""}</small>
@@ -6232,7 +6288,7 @@ function openToolPicker(title, sub, onPickDoc, onImportFiles) {
       docs.forEach(d => {
         if (d.pages[0]) {
           getPageThumbUrl(d.pages[0]).then(u => {
-            const im = listEl.querySelector(`img[data-tpthumb="${d.pages[0].id}"]`);
+            const im = listEl.querySelector(`img[data-tpthumb="${window.CSS && CSS.escape ? CSS.escape(d.pages[0].id) : d.pages[0].id}"]`);
             if (im) im.src = u;
           }).catch(() => {});
         }
@@ -6318,7 +6374,17 @@ if ($("#nativeCamInput")) {
    Ask / Confirm Modal & Help Modal
    ========================================================================= */
 let askResolve = null;
+let askHasInput = false;
+function anyModalOpen() {
+  return Boolean(document.querySelector(".overlay.show, #invOverlay.show, #batchOverlay.show, #archOverlay.show"));
+}
 function ask(title, text, inputVal) {
+  if (askResolve) {
+    const prev = askResolve;
+    askResolve = null;
+    prev(askHasInput ? null : false);
+  }
+  askHasInput = inputVal !== undefined;
   return new Promise(res => {
     askResolve = res;
     $("#askTitle").textContent = title;
@@ -6390,12 +6456,14 @@ window.addEventListener("drop", e => {
     e.preventDefault();
     dragCount = 0;
     if ($("#dropOverlay")) $("#dropOverlay").classList.remove("show");
+    if (anyModalOpen()) { toast("أغلق النافذة المفتوحة أولًا، ثم أضف الملفات", true); return; }
     importFiles(e.dataTransfer.files, currentId ? current() : null);
   }
 });
 document.addEventListener("paste", e => {
   const files = [...(e.clipboardData ? e.clipboardData.files : [])];
   if (files.length) {
+    if (anyModalOpen()) return;
     e.preventDefault();
     importFiles(files, currentId ? current() : null);
   }
@@ -6522,7 +6590,11 @@ function pushUndo(label) {
   } catch (e) {}
 }
 
+let snapshotBusy = false;
 async function applySnapshot(snap) {
+  if (snapshotBusy) return false;
+  snapshotBusy = true;
+  try {
   const orphanCandidates = docs.flatMap(d => docBlobCandidates(d));
   const keep = new Set(snap.docs.map(d => d.id));
   for (const d of docs) {
@@ -6547,24 +6619,26 @@ async function applySnapshot(snap) {
     showLibrary();
   }
   updateStorageInfo();
+  return true;
+  } finally { snapshotBusy = false; }
 }
 
 async function doUndo() {
+  if (snapshotBusy) return;
   const s = undoStack.pop();
   if (!s) { updateUndoBtn(); toast("لا شيء للتراجع عنه"); return; }
   try { redoStack.push(snapshotState(s.label)); if (redoStack.length > 25) redoStack.shift(); } catch (e) {}
   updateUndoBtn();
-  await applySnapshot(s);
-  toast("تم التراجع عن: " + s.label);
+  if (await applySnapshot(s)) toast("تم التراجع عن: " + s.label);
 }
 
 async function doRedo() {
+  if (snapshotBusy) return;
   const s = redoStack.pop();
   if (!s) { updateUndoBtn(); toast("لا شيء للإعادة"); return; }
   try { undoStack.push(snapshotState(s.label)); if (undoStack.length > 25) undoStack.shift(); } catch (e) {}
   updateUndoBtn();
-  await applySnapshot(s);
-  toast("تمت الإعادة: " + s.label);
+  if (await applySnapshot(s)) toast("تمت الإعادة: " + s.label);
 }
 
 if ($("#btnUndo")) $("#btnUndo").onclick = doUndo;
@@ -6763,7 +6837,9 @@ document.addEventListener("keydown", e => {
       ["#signOverlay", () => $("#signOverlay").classList.remove("show")],
       ["#mergeOverlay", () => { mergeTempDocs = []; $("#mergeOverlay").classList.remove("show"); }],
       ["#extractOverlay", () => $("#extractOverlay").classList.remove("show")],
-      ["#editOverlay", () => { if (perspMode) $("#btnCancelPersp").click(); else closeEditEditorCancel(false); }]
+      ["#invOverlay", () => $("#invOverlay").classList.remove("show")],
+      ["#archOverlay", () => $("#archOverlay").classList.remove("show")],
+      ["#editOverlay", () => { const b = $("#btnCancelPersp"); if (perspMode && b) b.click(); else closeEditEditorCancel(false); }]
     ];
     for (const [sel, fn] of order) {
       const el = $(sel);
@@ -6779,6 +6855,7 @@ document.addEventListener("keydown", e => {
   }
 
   if (!(e.ctrlKey || e.metaKey)) return;
+  if (anyModalOpen()) return;
   const k = e.key.toLowerCase();
   if (k === "z" && !typing) {
     e.preventDefault();
@@ -6935,13 +7012,16 @@ function getPageTexts(doc) {
 function syncPageOcrFromFullText(doc, fullText) {
   if (!doc || !Array.isArray(doc.pages) || !doc.pages.length) return;
   const val = typeof fullText === "string" ? fullText : "";
-  if (!val.trim()) {
-    doc.pages.forEach(p => { p.ocrText = ""; });
-    return;
-  }
+  // نص فارغ لا يمسح نصوص الصفحات المحفوظة (إلغاء OCR جزئي أو حقل لم يُملأ بعد)
+  if (!val.trim()) return;
   const parts = val.split(PAGE_SEP_SPLIT_RE).map(s => s.trim());
-  if (parts.length === doc.pages.length) {
-    doc.pages.forEach((p, i) => { p.ocrText = parts[i]; });
+  // نحدّث الصفحات المقابلة فقط ونحتفظ بنص باقي الصفحات كما هو
+  const n = Math.min(parts.length, doc.pages.length);
+  for (let i = 0; i < n; i++) doc.pages[i].ocrText = parts[i];
+  if (parts.length > doc.pages.length) {
+    const extra = parts.slice(doc.pages.length).join("\n");
+    const last = doc.pages[doc.pages.length - 1];
+    last.ocrText = (last.ocrText ? last.ocrText + "\n" : "") + extra;
   }
 }
 
@@ -6973,6 +7053,7 @@ async function copyTextToClipboard(text, textareaEl) {
    1. Unified Fast OCR Engine (Tesseract.js v5+ blocks API + cancel-race fix)
    ========================================================================= */
 let ocrBusy = false;
+let ocrProgressTimer = null;
 let ocrCancel = false;
 let activeOcrWorker = null;
 
@@ -7054,6 +7135,8 @@ async function runOcrBatch(pages, opts) {
 
   ocrBusy = true;
   ocrCancel = false;
+  clearTimeout(ocrProgressTimer);
+  ocrProgressTimer = null;
   const bar = $("#ocrProgress");
   const fill = bar ? bar.querySelector("i") : null;
   const st = $("#ocrStatus");
@@ -7130,7 +7213,9 @@ async function runOcrBatch(pages, opts) {
     if (btnOcr) btnOcr.disabled = false;
     if (typeof updatePageSel === "function") updatePageSel();
     if (btnCancel) btnCancel.classList.add("hidden");
-    setTimeout(() => {
+    clearTimeout(ocrProgressTimer);
+    ocrProgressTimer = setTimeout(() => {
+      if (ocrBusy) return;
       if (bar) bar.classList.remove("show");
       if (fill) fill.style.width = "0%";
     }, 900);
@@ -7142,6 +7227,8 @@ async function runOcrForUI(pages, targetDoc) {
   const d = targetDoc || current();
   if (!d || !Array.isArray(pages) || !pages.length || ocrBusy) return "";
   const st = $("#ocrStatus");
+  const taEl = $("#ocrText");
+  const taAtStart = taEl ? taEl.value : null;
   try {
     // Seed existing per-page OCR text before partial update if aligned
     if (!d.pages.some(p => typeof p.ocrText === "string" && p.ocrText.trim()) && d.ocrText) {
@@ -7152,20 +7239,29 @@ async function runOcrForUI(pages, targetDoc) {
       pages[i].ocrText = texts[i];
     }
     const result = joinPageTexts(d.pages.map(p => (typeof p.ocrText === "string" ? p.ocrText : "")));
-    d.ocrText = result;
+    const userEdited = Boolean(taEl && taAtStart !== null && taEl.value !== taAtStart);
+    if (userEdited) {
+      // المستخدم عدّل النص أثناء الاستخراج: تعديله هو المعتمد ولا يُستبدل
+      d.ocrText = taEl.value;
+      syncPageOcrFromFullText(d, d.ocrText);
+    } else {
+      d.ocrText = result;
+    }
     await saveDoc(d);
-    if (d.id === currentId && $("#ocrText")) {
+    if (!userEdited && d.id === currentId && $("#ocrText")) {
       $("#ocrText").value = result;
       if (typeof updateOcrStats === "function") updateOcrStats();
     }
     if (st) {
-      st.textContent = ocrCancel
-        ? "أُوقف الاستخراج — الصفحات المكتملة محفوظة."
+      st.textContent = userEdited
+        ? "اكتمل الاستخراج وحُفظت تعديلاتك على النص كما هي."
+        : ocrCancel
+        ? "أُوقف الاستخراج — الصفحات المكتملة محفوظة وباقي الصفحات كما هي."
         : (result
           ? `اكتمل الاستخراج ✓ (${result.length} حرف) — جاهز للنسخ أو التحويل لـ Word و Excel.`
           : "لم يُعثر على نص واضح. جرّب فلتر «أبيض وأسود ذكي» أو «تبييض الورق».");
     }
-    return result;
+    return d.ocrText;
   } catch (e) {
     if (!ocrCancel) {
       console.error(e);
@@ -7664,6 +7760,8 @@ if ($("#aiRunOcrBtn")) {
     if (ocrBusy) { toast("محرك OCR يعمل حاليًا بالفعل", true); return; }
     const btn = $("#aiRunOcrBtn");
     const origTxt = btn.textContent;
+    const taEl = $("#aiTextArea");
+    const taAtStart = taEl ? taEl.value : null;
     btn.disabled = true;
     try {
       const texts = await runOcrBatch(d.pages, {
@@ -7672,15 +7770,21 @@ if ($("#aiRunOcrBtn")) {
       });
       for (let i = 0; i < texts.length; i++) d.pages[i].ocrText = texts[i];
       const result = joinPageTexts(d.pages.map(p => (typeof p.ocrText === "string" ? p.ocrText : "")));
-      d.ocrText = result;
+      const userEdited = Boolean(taEl && taAtStart !== null && taEl.value !== taAtStart);
+      if (userEdited) {
+        d.ocrText = taEl.value;
+        syncPageOcrFromFullText(d, d.ocrText);
+      } else {
+        d.ocrText = result;
+      }
       await saveDoc(d);
-      if ($("#aiTextArea")) $("#aiTextArea").value = result;
-      if (d.id === currentId && $("#ocrText")) {
+      if (!userEdited && $("#aiTextArea")) $("#aiTextArea").value = result;
+      if (!userEdited && d.id === currentId && $("#ocrText")) {
         $("#ocrText").value = result;
         if (typeof updateOcrStats === "function") updateOcrStats();
       }
       aiRenderStatsAndInsights();
-      toast(ocrCancel ? "أُوقف OCR — حُفظ ما اكتمل" : (result ? "اكتمل OCR وتحديث التحليل ✓" : "لم يُعثر على نص واضح"));
+      toast(userEdited ? "اكتمل OCR وحُفظت تعديلاتك على النص كما هي" : ocrCancel ? "أُوقف OCR — حُفظ ما اكتمل وباقي الصفحات كما هي" : (result ? "اكتمل OCR وتحديث التحليل ✓" : "لم يُعثر على نص واضح"));
     } catch (e) {
       if (!ocrCancel) toast("فشل OCR: " + e.message, true);
     } finally {
@@ -8679,6 +8783,7 @@ function handleToolAction(tool) {
   <div class="row actions">
     <button type="button" class="primary" id="invArchiveOne">أرشفة هذه الفاتورة</button>
     <button type="button" id="invArchiveAll">أرشفة جميع المرتبطة</button>
+    <button type="button" id="invUnlink" style="display:none">فك الربط</button>
     <button type="button" id="invClose">إغلاق</button>
   </div>
   <details id="bridgeDetails">
@@ -8794,18 +8899,25 @@ function handleToolAction(tool) {
      const linked=!archived&&linkedNos.has(String(v.no));
      const badge=archived?'<span class="inv-badge">✓ تمت أرشفتها</span>'
        :(linked?'<span class="inv-badge">'+(cur&&cur.invoice&&String(cur.invoice.no)===String(v.no)?'مرتبطة بهذا المستند':'مرتبطة — بانتظار الأرشفة')+'</span>':'');
-     return `<button type="button" data-no="${v.no}"${archived?' class="archived"':(linked?' class="linked"':'')}><b><bdi>${v.no}</bdi></b> — ${v.customer}${badge}<span class="inv-meta"><bdi dir="ltr">${v.date}</bdi> — الإجمالي <bdi dir="ltr">${v.total.toLocaleString('ar-EG-u-nu-latn')}</bdi></span></button>`;}).join('')
+     return `<button type="button" data-no="${esc(v.no)}"${archived?' class="archived"':(linked?' class="linked"':'')}><b><bdi>${esc(v.no)}</bdi></b> — ${esc(v.customer)}${badge}<span class="inv-meta"><bdi dir="ltr">${esc(v.date)}</bdi> — الإجمالي <bdi dir="ltr">${Number(v.total||0).toLocaleString('ar-EG-u-nu-latn')}</bdi></span></button>`;}).join('')
      ||'<div>لا توجد نتائج. حدّث قائمة الفواتير من الإعدادات.</div>';
    $id('invResults').querySelectorAll('button').forEach(btn=>btn.onclick=async()=>{
      const d=curDoc(); if(!d){toast('امسح فاتورة وافتحها أولًا، ثم اربطها من هنا',true);return;}
-     if(archivedNos.has(String(btn.dataset.no))&&!confirm('الفاتورة '+btn.dataset.no+' مؤرشفة مسبقًا. هل تريد ربطها مرة أخرى؟'))return;
-     d.invoice=invoices.find(v=>v.no===btn.dataset.no); await saveDoc(d); showAssigned(); renderResults($id('invSearch').value);
-     toast('تم الربط بالفاتورة '+btn.dataset.no+' ✓');
+     const no=btn.dataset.no;
+     if(d.invoice&&String(d.invoice.no)===String(no)){toast('هذه الفاتورة مرتبطة بهذا المستند بالفعل');return;}
+     if(archivedNos.has(String(no))&&!confirm('الفاتورة '+no+' مؤرشفة مسبقًا. هل تريد ربطها مرة أخرى؟'))return;
+     const other=docs.find(x=>x.id!==d.id&&x.invoice&&!x.archived&&String(x.invoice.no)===String(no));
+     if(other&&!confirm('الفاتورة '+no+' مرتبطة بمستند آخر. هل تريد نقل الربط إلى هذا المستند؟'))return;
+     if(other){other.invoice=null; await saveDoc(other);}
+     d.invoice=invoices.find(v=>String(v.no)===String(no)); await saveDoc(d); showAssigned(); renderResults($id('invSearch').value);
+     if(typeof refreshHome==='function')refreshHome();
+     toast('تم الربط بالفاتورة '+no+' ✓');
    });
    syncArchived(list);
  }
  function showAssigned(){const d=curDoc();
-   $id('invAssigned').textContent=d&&d.invoice?('الفاتورة المرتبطة: '+d.invoice.no+' — '+d.invoice.customer+' — '+d.invoice.total.toLocaleString('ar-EG-u-nu-latn')):'لم تُربط بفاتورة بعد';}
+   $id('invAssigned').textContent=d&&d.invoice?('الفاتورة المرتبطة: '+d.invoice.no+' — '+d.invoice.customer+' — '+Number(d.invoice.total||0).toLocaleString('ar-EG-u-nu-latn')):'لم تُربط بفاتورة بعد';
+   const un=$id('invUnlink'); if(un)un.style.display=(d&&d.invoice)?'':'none';}
  const clean=s=>String(s||'').trim().replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ');
  let archiveBusy=false;
  async function archiveDoc(d){
@@ -8865,7 +8977,15 @@ function handleToolAction(tool) {
  const homeBtn=$id('btnArchiveHome');
  if(homeBtn)homeBtn.onclick=()=>openArchive(false);
  $id('invClose').onclick=()=>{const o=$id('invOverlay');if(o)o.classList.remove('show');};
- $id('invSearch').oninput=e=>renderResults(e.target.value);
+ let invSearchTimer=null;
+ $id('invSearch').oninput=e=>{clearTimeout(invSearchTimer);const v=e.target.value;
+   invSearchTimer=setTimeout(()=>renderResults(v),300);};
+ const invUnlinkBtn=$id('invUnlink');
+ if(invUnlinkBtn)invUnlinkBtn.onclick=async()=>{
+   const d=curDoc(); if(!d||!d.invoice)return;
+   const no=d.invoice.no;
+   d.invoice=null; await saveDoc(d); showAssigned(); renderResults($id('invSearch').value);
+   toast('تم فك الربط بالفاتورة '+no+' ✓');};
  $id('bridgeSave').onclick=async()=>{const u=$id('bridgeUrl').value.trim(),k=$id('bridgeKey').value.trim();
    const storedKeyLength=((localStorage.getItem('bridge_key')||'').trim()).length;
    if(k.length<16){$id('bridgeStatus').textContent='المفتاح الذي لصقته قصير ('+k.length+' حرف) والمفتاح الحقيقي أطول من ذلك بكثير، ولم يُغيَّر المفتاح المحفوظ'+(storedKeyLength>=16?' الحالي':'')+'. الصق المفتاح كاملًا ثم اضغط حفظ واختبار';return;}
@@ -9329,7 +9449,7 @@ function handleToolAction(tool) {
   setInterval(refreshHome,1500); refreshHome();
 
   /* --- حالة الجلسة والطابور --- */
-  let sessionActive=false, sessionIds=[], awaitingCapture=false;
+  let sessionActive=false, sessionIds=[], awaitingCapture=false, importing=false;
   let queueIds=[], queueTotal=0, history=[];
   let photoUrl=null, thumbUrls=[], archiving=false;
 
@@ -9376,7 +9496,10 @@ function handleToolAction(tool) {
   importFiles=async function(files,target){
     const isCapture=sessionActive&&awaitingCapture&&!target;
     if(isCapture)awaitingCapture=false;
-    const d=await prevImport(files,target);
+    importing=true;
+    let d;
+    try{ d=await prevImport(files,target); }
+    finally{ importing=false; }
     if(isCapture&&d&&d.pages&&d.pages.length){
       sessionIds.push(d.id);
       showCapture(d);
@@ -9393,6 +9516,8 @@ function handleToolAction(tool) {
     if(!sessionActive||!awaitingCapture||overlay.classList.contains('show'))return;
     setTimeout(()=>{
       if(!sessionActive||!awaitingCapture||overlay.classList.contains('show'))return;
+      // الاستيراد أو القص التلقائي ما زال يعمل: ننتظر بدل إلغاء الجلسة وإسقاط الصورة
+      if(importing||window.__importing>0){onReturn();return;}
       awaitingCapture=false;
       const last=docs.find(x=>x.id===sessionIds[sessionIds.length-1]);
       if(last)showCapture(last);
