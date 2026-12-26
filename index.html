@@ -2726,7 +2726,7 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
           <button class="small danger doc-del" id="btnDeleteDoc" type="button"><svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"/></svg><span class="lbl">حذف المستند</span></button>
         </div>
 
-        <p class="sub doc-hint">اسحب الصفحات لإعادة ترتيبها، اضغط أيقونة المكبّر للمعاينة الكاملة، أو «تعديل» للقصّ وتصحيح المنظور والفلاتر.</p>
+        <p class="sub doc-hint">اضغط على الصفحة نفسها لفتح التعديل (القصّ وتصحيح المنظور والفلاتر)، واسحبها لإعادة ترتيبها.</p>
         <div class="pagegrid" id="pageGrid"></div>
 
         <div class="section">
@@ -4736,6 +4736,12 @@ if ($("#pageGrid")) {
         await saveDoc(d);
         renderPages();
       }
+      return;
+    }
+    const thumb = e.target.closest(".pthumb");
+    if (thumb) {
+      const card = thumb.closest(".pagecard");
+      if (card) openPageEditor(+card.dataset.idx);
     }
   });
 }
@@ -6220,9 +6226,10 @@ if ($("#nativeCamInput")) {
     e.target.value = "";
     if (files && files.length) {
       const doc = await importFiles(files, target);
-      if (batchInvoiceMode && !target && doc) {
-        showLibrary();
-        toast("حُفظت الصورة فاتورة مستقلة ✓ اضغط «مسح ذكي» للصورة التالية");
+      const batchOv = document.getElementById("batchOverlay");
+      if (!target && doc && !(batchOv && batchOv.classList.contains("show"))) {
+        openDoc(doc.id);
+        toast("تم المسح ✓ اضغط على الصفحة للتعديل، أو اختر «طباعة» من الأسفل");
       }
     }
   };
@@ -8599,7 +8606,7 @@ function handleToolAction(tool) {
     <span id="syncStatusModal" style="flex:1;font-size:.92rem;opacity:.8">بانتظار الاتصال</span>
     <button type="button" id="syncNowBtn" style="flex:0 0 auto;min-height:44px;padding:6px 14px;font-weight:700;border-radius:10px">مزامنة الآن</button>
   </div>
-  <div style="font-size:.82rem;opacity:.6;text-align:center">إصدار وضع الدفعة — 2026-12-24</div>
+  <div style="font-size:.82rem;opacity:.6;text-align:center">إصدار الضغط على الصفحة للتعديل — 2026-12-26</div>
  </div>
 </div>
 <script>
