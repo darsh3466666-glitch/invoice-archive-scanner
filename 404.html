@@ -3356,7 +3356,12 @@ function db() {
       if (!d.objectStoreNames.contains("docs")) d.createObjectStore("docs", { keyPath: "id" });
       if (!d.objectStoreNames.contains("blobs")) d.createObjectStore("blobs", { keyPath: "id" });
     };
-    r.onsuccess = () => res(r.result);
+    r.onblocked = () => { try { toast("قاعدة البيانات المحلية مشغولة في نافذة أخرى. أغلق نوافذ التطبيق الأخرى ثم أعد المحاولة", true); } catch (e) {} };
+    r.onsuccess = () => {
+      const d = r.result;
+      d.onversionchange = () => { try { d.close(); } catch (e) {} dbPromise = null; };
+      res(d);
+    };
     r.onerror = () => { dbPromise = null; rej(r.error); };
   });
   return dbPromise;
@@ -3375,14 +3380,49 @@ async function idbOp(store, op, arg) {
     else if (op === "put") req = st.put(arg);
     else if (op === "delete") req = st.delete(arg);
     else { rej(new Error("Unknown IndexedDB op: " + op)); return; }
-    req.onsuccess = () => res(req.result);
-    req.onerror = () => rej(req.error);
+    let result, reqError = null;
+    req.onsuccess = () => { result = req.result; };
+    req.onerror = () => { reqError = req.error; };
+    tx.oncomplete = () => res(result);
+    tx.onerror = () => rej(reqError || tx.error || new Error("تعذّرت عملية التخزين المحلي"));
+    tx.onabort = () => rej(reqError || tx.error || new Error("أُلغيت عملية التخزين المحلي"));
   });
 }
 
 const putBlob = async (id, blob) => { await idbOp("blobs", "put", { id, blob }); return id; };
 const getBlob = async id => { const r = await idbOp("blobs", "get", id); return r ? r.blob : null; };
 const delBlob = async id => { try { await idbOp("blobs", "delete", id); } catch (e) {} };
+
+/* تنظيف آمن للصور اليتيمة: لا يُحذف إلا مرشح لا يشير إليه أي مستند حالي
+   أو لقطة تراجع/إعادة (Ctrl+Z) أو صفحة قيد التعديل، لأن النسخ يشارك srcId/origSrcId */
+function docBlobCandidates(doc) {
+  const out = [];
+  for (const pg of (doc && doc.pages) || []) {
+    if (pg.srcId) out.push(pg.srcId);
+    if (pg.origSrcId) out.push(pg.origSrcId);
+    if (pg.id) out.push("th_" + pg.id);
+  }
+  return out;
+}
+async function cleanupOrphanBlobs(candidateIds) {
+  if (!candidateIds || !candidateIds.length) return;
+  const live = collectReferencedSrcIds();
+  const addThumbs = list => { for (const d of list || []) for (const pg of d.pages || []) if (pg.id) live.add("th_" + pg.id); };
+  addThumbs(docs);
+  for (const snap of undoStack) addThumbs(snap.docs);
+  for (const snap of redoStack) addThumbs(snap.docs);
+  for (const id of editCreatedSrcIds) live.add(id);
+  if (typeof editDraft !== "undefined" && editDraft) {
+    if (editDraft.srcId) live.add(editDraft.srcId);
+    if (editDraft.origSrcId) live.add(editDraft.origSrcId);
+    if (editDraft.id) live.add("th_" + editDraft.id);
+  }
+  for (const id of new Set(candidateIds)) {
+    if (id && !live.has(id)) { invalidateImgCacheKey(id); await delBlob(id); }
+  }
+}
+window.__cleanupOrphanBlobs = cleanupOrphanBlobs;
+window.__docBlobCandidates = docBlobCandidates;
 
 function detectImageMime(bytes) {
   if (!bytes || bytes.length < 12) return null;
@@ -3464,6 +3504,7 @@ function invalidateImgCacheKey(key) {
   imgCache.delete(key);
 }
 
+const imgCachePending = new Map();
 async function loadPageSourceImg(page) {
   const key = page.srcId || page.src;
   if (!key) throw new Error("صفحة بلا صورة");
@@ -3473,6 +3514,12 @@ async function loadPageSourceImg(page) {
     imgCache.set(key, hit);
     return hit.img;
   }
+  if (imgCachePending.has(key)) return imgCachePending.get(key);
+  const pending = loadPageSourceImgUncached(page, key);
+  imgCachePending.set(key, pending);
+  try { return await pending; } finally { imgCachePending.delete(key); }
+}
+async function loadPageSourceImgUncached(page, key) {
   let url = null, objUrl = null;
   if (page.srcId) {
     const blob = await getBlob(page.srcId);
@@ -3501,12 +3548,17 @@ async function loadPageSourceImg(page) {
 const THUMB_CACHE_MAX = 80;
 const thumbMemCache = new Map();
 
+/* إلغاء مؤجل: الرابط قد يكون معروضًا الآن في <img> ولم يكتمل تحميله بعد */
+function revokeObjectUrlLater(url) {
+  if (!url) return;
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) {} }, 60000);
+}
 function evictThumbCache() {
   while (thumbMemCache.size > THUMB_CACHE_MAX) {
     const oldestKey = thumbMemCache.keys().next().value;
     const url = thumbMemCache.get(oldestKey);
-    if (url) URL.revokeObjectURL(url);
     thumbMemCache.delete(oldestKey);
+    if (url && ![...thumbMemCache.values()].includes(url)) revokeObjectUrlLater(url);
   }
 }
 
@@ -3515,8 +3567,8 @@ function invalidatePageThumb(pageId) {
   const prefix = pageId + "|";
   for (const [k, url] of [...thumbMemCache.entries()]) {
     if (k.startsWith(prefix)) {
-      if (url) URL.revokeObjectURL(url);
       thumbMemCache.delete(k);
+      if (url && ![...thumbMemCache.values()].includes(url)) revokeObjectUrlLater(url);
     }
   }
 }
@@ -3561,7 +3613,8 @@ async function getPageThumbUrl(page) {
   } catch (e) {}
   const cv = await processPage(page, 480);
   const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.78));
-  await idbOp("blobs", "put", { id: thumbKey, blob, sig });
+  if (!blob) throw new Error("تعذّر إنشاء الصورة المصغرة");
+  try { await idbOp("blobs", "put", { id: thumbKey, blob, sig }); } catch (e) {}
   const url = URL.createObjectURL(blob);
   invalidatePageThumb(page.id);
   thumbMemCache.set(memKey, url);
@@ -3605,8 +3658,17 @@ function savePdfPrefs() {
 
 const current = () => docs.find(d => d.id === currentId);
 async function saveDoc(doc) {
+  if (window.__storageBlocked) {
+    toast("التخزين المحلي غير متاح هنا. افتح ملف التطبيق في متصفح كروم مباشرة، وليس من معاينة Muse، حتى يُحفظ المستند", true);
+    throw new Error("التخزين المحلي غير متاح");
+  }
   doc.updated = Date.now();
-  await idbOp("docs", "put", doc);
+  try {
+    await idbOp("docs", "put", doc);
+  } catch (e) {
+    toast("تعذّر حفظ المستند محليًا: " + e.message, true);
+    throw e;
+  }
   updateStorageInfo();
   updateNavCounters();
 }
@@ -3977,6 +4039,7 @@ async function fileToStoredBlob(file, maxDim = 2200) {
     ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.drawImage(img, 0, 0, cv.width, cv.height);
     const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.9));
+    if (!blob) throw new Error("تعذّر حفظ الصورة المستوردة");
     return await putBlob("img_" + uid(), blob);
   } finally {
     URL.revokeObjectURL(url);
@@ -4314,9 +4377,11 @@ if ($("#docGrid")) {
       if (await askConfirm("حذف المستند", `سيُحذف «${d.name}» من مكتبتك (يمكنك التراجع بـ Ctrl+Z).`)) {
         pushUndo("حذف مستند");
         invalidateDocThumbs(d);
+        const orphanCandidates = docBlobCandidates(d);
         docs = docs.filter(x => x.id !== d.id);
         selDocs.delete(d.id);
         await idbOp("docs", "delete", d.id);
+        await cleanupOrphanBlobs(orphanCandidates);
         renderLibrary();
         updateStorageInfo();
         toast("حُذف المستند");
@@ -4366,13 +4431,16 @@ if ($("#btnDeleteSelDocs")) {
     if (!selDocs.size) return;
     if (!await askConfirm("حذف المستندات المحددة", `سيُحذف ${selDocs.size} مستند من مكتبتك.`)) return;
     pushUndo("حذف مستندات محددة");
+    const orphanCandidates = [];
     for (const d of docs) {
       if (selDocs.has(d.id)) {
         invalidateDocThumbs(d);
+        orphanCandidates.push(...docBlobCandidates(d));
         await idbOp("docs", "delete", d.id);
       }
     }
     docs = docs.filter(d => !selDocs.has(d.id));
+    await cleanupOrphanBlobs(orphanCandidates);
     selDocs.clear();
     renderLibrary();
     updateStorageInfo();
@@ -4517,9 +4585,11 @@ if ($("#btnDeleteDoc")) {
     if (await askConfirm("حذف المستند", `سيُحذف «${d.name}» من مكتبتك.`)) {
       pushUndo("حذف مستند");
       invalidateDocThumbs(d);
+      const orphanCandidates = docBlobCandidates(d);
       selDocs.delete(d.id);
       docs = docs.filter(x => x.id !== d.id);
       await idbOp("docs", "delete", d.id);
+      await cleanupOrphanBlobs(orphanCandidates);
       showLibrary();
       updateStorageInfo();
       toast("حُذف المستند");
@@ -4659,10 +4729,12 @@ if ($("#btnDelSelPages")) {
     if (selPages.size >= d.pages.length) { toast("لا يمكن حذف كل الصفحات — احذف المستند بالكامل", true); return; }
     if (!await askConfirm("حذف الصفحات المحددة", `ستُحذف ${selPages.size} صفحة من المستند.`)) return;
     pushUndo("حذف صفحات محددة");
-    d.pages.forEach(p => { if (selPages.has(p.id)) invalidatePageThumb(p.id); });
+    const orphanCandidates = [];
+    d.pages.forEach(p => { if (selPages.has(p.id)) { invalidatePageThumb(p.id); orphanCandidates.push(...docBlobCandidates({ pages: [p] })); } });
     d.pages = d.pages.filter(p => !selPages.has(p.id));
     selPages.clear();
     await saveDoc(d);
+    await cleanupOrphanBlobs(orphanCandidates);
     renderPages();
     toast("حُذفت الصفحات المحددة");
   };
@@ -4714,9 +4786,11 @@ if ($("#pageGrid")) {
         if (await askConfirm("حذف المستند", `هذه هي الصفحة الوحيدة، وسيُحذف المستند «${d.name}» بالكامل من مكتبتك.`)) {
           pushUndo("حذف مستند");
           invalidateDocThumbs(d);
+          const orphanCandidates = docBlobCandidates(d);
           selDocs.delete(d.id);
           docs = docs.filter(x => x.id !== d.id);
           await idbOp("docs", "delete", d.id);
+          await cleanupOrphanBlobs(orphanCandidates);
           showLibrary();
           updateStorageInfo();
           toast("حُذف المستند");
@@ -4730,6 +4804,7 @@ if ($("#pageGrid")) {
         selPages.delete(removed.id);
         d.pages.splice(i, 1);
         await saveDoc(d);
+        await cleanupOrphanBlobs(docBlobCandidates({ pages: [removed] }));
         renderPages();
       }
       return;
@@ -5353,6 +5428,7 @@ async function warpPagePerspective(page, pts) {
   }
   octx.putImageData(out, 0, 0);
   const blob = await new Promise(r => oc.toBlob(r, "image/jpeg", 0.92));
+  if (!blob) throw new Error("تعذّر حفظ الصورة بعد تسوية المنظور");
   return await putBlob("img_" + uid(), blob);
 }
 
@@ -5743,6 +5819,7 @@ if ($("#signApply")) {
 
     pushUndo("إضافة توقيع");
     toast("جارٍ دمج التوقيع بدقة عالية…");
+    const replacedSignedSrcIds = [];
     try {
       for (const idx of idxs) {
         const p = signDocRef.pages[idx];
@@ -5751,7 +5828,9 @@ if ($("#signApply")) {
         const rect = getSignatureRect(cv.width, cv.height, sig.width, sig.height, pos, scale);
         ctx.drawImage(sig, rect.x, rect.y, rect.w, rect.h);
         const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.92));
+        if (!blob) throw new Error("تعذّر إنشاء صورة الصفحة الموقعة");
         const newSrcId = await putBlob("img_" + uid(), blob);
+        if (p.origSrcId && p.srcId && p.srcId !== p.origSrcId) replacedSignedSrcIds.push(p.srcId);
         if (!p.origSrcId) {
           p.origSrcId = p.srcId;
           p.origPageState = {
@@ -5774,6 +5853,7 @@ if ($("#signApply")) {
       signDocRef.signed = true;
       signDocRef.signedAt = Date.now();
       await saveDoc(signDocRef);
+      await cleanupOrphanBlobs(replacedSignedSrcIds);
       $("#signOverlay").classList.remove("show");
       if (currentId === signDocRef.id) renderPages();
       else renderLibrary();
@@ -5789,8 +5869,10 @@ if ($("#signRemoveFromDoc")) {
     if (!signDocRef) return;
     if (!await askConfirm("إزالة التوقيع", `ستتم إزالة التوقيع واستعادة الصفحات الأصلية في «${signDocRef.name}».`)) return;
     pushUndo("إزالة التوقيع");
+    const removedSignedSrcIds = [];
     for (const p of signDocRef.pages) {
       if (p.origSrcId) {
+        if (p.srcId && p.srcId !== p.origSrcId) removedSignedSrcIds.push(p.srcId);
         p.srcId = p.origSrcId;
         delete p.origSrcId;
         if (p.origPageState) {
@@ -5808,6 +5890,7 @@ if ($("#signRemoveFromDoc")) {
     signDocRef.signed = false;
     signDocRef.signedAt = null;
     await saveDoc(signDocRef);
+    await cleanupOrphanBlobs(removedSignedSrcIds);
     $("#signOverlay").classList.remove("show");
     if (currentId === signDocRef.id) renderPages();
     else renderLibrary();
@@ -6322,6 +6405,8 @@ document.addEventListener("paste", e => {
    Sample Invoice Document Generator
    ========================================================================= */
 async function createSampleInvoice() {
+  if (window.__storageBlocked) { toast("التخزين المحلي غير متاح هنا. افتح ملف التطبيق في متصفح كروم مباشرة، وليس من معاينة Muse", true); return; }
+  try {
   const cv = document.createElement("canvas");
   cv.width = 1240; cv.height = 1754;
   const x = cv.getContext("2d");
@@ -6374,6 +6459,7 @@ async function createSampleInvoice() {
   x.fillText("Email: billing@example.com", cv.width - 90, 1368);
 
   const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.92));
+  if (!blob) throw new Error("تعذّر إنشاء الفاتورة التجريبية");
   const srcId = await putBlob("img_" + uid(), blob);
   const d = newDoc("فاتورة مبيعات تجريبية", [newPage(srcId, "original")]);
   const sampleText = [
@@ -6397,6 +6483,9 @@ async function createSampleInvoice() {
   await saveDoc(d);
   openDoc(d.id);
   toast("أُنشئت فاتورة تجريبية مع نص جاهز — جرّب المساعد الذكي أو التوقيع أو Excel ✓");
+  } catch (e) {
+    toast("تعذّر إنشاء الفاتورة التجريبية: " + e.message, true);
+  }
 }
 
 /* =========================================================================
@@ -6434,6 +6523,7 @@ function pushUndo(label) {
 }
 
 async function applySnapshot(snap) {
+  const orphanCandidates = docs.flatMap(d => docBlobCandidates(d));
   const keep = new Set(snap.docs.map(d => d.id));
   for (const d of docs) {
     invalidateDocThumbs(d);
@@ -6446,6 +6536,7 @@ async function applySnapshot(snap) {
   }
   selDocs.clear();
   selPages.clear();
+  await cleanupOrphanBlobs(orphanCandidates);
   if (snap.currentId && docs.some(d => d.id === snap.currentId)) {
     view = (snap.view === "all" || snap.view === "signed" || snap.view === "recent") ? snap.view : "recent";
     openDoc(snap.currentId);
@@ -8003,6 +8094,7 @@ async function exportImagesZip(doc, opts, pages) {
     for (let i = 0; i < pages.length; i++) {
       const cv = await processPage(pages[i], 2200);
       const blob = await new Promise(r => cv.toBlob(r, mime, isPng ? undefined : q));
+      if (!blob) throw new Error("تعذّر إنشاء صورة الصفحة " + (i + 1));
       zip.file(`${base}-صفحة-${String(i + 1).padStart(padLen, "0")}.${ext}`, blob);
     }
     download(await zip.generateAsync({ type: "blob" }), `${base}-صور.zip`);
@@ -8518,7 +8610,7 @@ function handleToolAction(tool) {
       else download(blob,name);
       const idx=JSON.parse(localStorage.getItem('scanner_archive_index')||'[]');
       idx.push({date,no,customer:cust,total,file:name,kb:Math.round(blob.size/1024),saved,at:new Date().toISOString()});
-      localStorage.setItem('scanner_archive_index',JSON.stringify(idx));
+      try{localStorage.setItem('scanner_archive_index',JSON.stringify(idx));}catch(e){toast('حُفظت الأرشفة، لكن تعذّر تحديث الفهرس المحلي لامتلاء مساحة التخزين',true);}
       d.archived=true;await saveDoc(d);
       $id('archOverlay').classList.remove('show');
       toast('تمت الأرشفة ✓ '+name+' ('+Math.round(blob.size/1024)+' KB)');
@@ -8638,13 +8730,21 @@ function handleToolAction(tool) {
  // إعداد لمرة واحدة: مفتاح يصل في جزء الرابط بعد #k= يُحفظ محليًا ثم يُمحى من العنوان
  try{const m=location.hash.match(/^#k=([A-Za-z0-9_-]{16,})$/);if(m){localStorage.setItem('bridge_key',m[1]);history.replaceState(null,'',location.pathname+location.search);}}catch(e){}
  const bridge=()=>({url:(localStorage.getItem('bridge_url')||'https://script.google.com/macros/s/AKfycbxyEYwF9BRmTHB1RcbvnDi1_MTILrKkviKxed7JFRzQPnsdBmlKXtGFgtXwGCwc1F1z/exec').trim(),key:(localStorage.getItem('bridge_key')||'').trim()});
+ const cleanBridgeError=msg=>String(msg||'').replace(/https?:\/\/\S+/g,'').replace(/[A-Za-z0-9_-]{24,}/g,'…').replace(/\s+/g,' ').trim().slice(0,200);
  async function callBridge(payload){
    const b=bridge(); if(!b.url||!b.key) throw new Error('أدخل رابط الجسر والمفتاح في الإعدادات أولًا');
    let r;
+   const ctrl=(typeof AbortController==='function')?new AbortController():null;
+   const timer=ctrl?setTimeout(()=>ctrl.abort(),60000):null;
    try{ r=await fetch(b.url,{method:'POST',mode:'cors',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},
-     body:JSON.stringify(Object.assign({key:b.key},payload))}); }
-   catch(e){ throw new Error('تعذّر الاتصال بالجسر من هنا. افتح ملف التطبيق في متصفح كروم مباشرة، وليس من معاينة Muse، وتأكد من عمل الإنترنت، ثم حاول مرة أخرى'); }
-   const j=await r.json(); if(!j.ok) throw new Error(j.error||'الجسر رد بخطأ'); return j;
+     body:JSON.stringify(Object.assign({key:b.key},payload)),signal:ctrl?ctrl.signal:undefined}); }
+   catch(e){
+     if(e&&e.name==='AbortError') throw new Error('انتهت مهلة الاتصال بالجسر (60 ثانية). تأكد من الإنترنت ثم حاول مرة أخرى، ولم يُحذف أي شيء محليًا');
+     throw new Error('تعذّر الاتصال بالجسر من هنا. افتح ملف التطبيق في متصفح كروم مباشرة، وليس من معاينة Muse، وتأكد من عمل الإنترنت، ثم حاول مرة أخرى'); }
+   finally{ if(timer)clearTimeout(timer); }
+   if(!r.ok) throw new Error('رد الجسر بخطأ HTTP '+r.status);
+   let j; try{ j=await r.json(); }catch(e){ throw new Error('رد غير صالح من الجسر'); }
+   if(!j.ok) throw new Error(cleanBridgeError(j.error)||'الجسر رد بخطأ'); return j;
  }
  function parseInvoices(rows){
    const map=new Map();
@@ -8674,7 +8774,8 @@ function handleToolAction(tool) {
    const ws=wb.Sheets[wb.SheetNames[0]];
    const rows=XLSX.utils.sheet_to_json(ws,{range:2,defval:''});
    invoices=parseInvoices(rows);
-   localStorage.setItem('scanner_invoices',JSON.stringify(invoices));
+   try{localStorage.setItem('scanner_invoices',JSON.stringify(invoices));}
+   catch(e){toast('حُمّلت الفواتير للجلسة الحالية، لكن تعذّر حفظها محليًا لامتلاء مساحة التخزين',true);}
    try{localStorage.setItem('scanner_invoices_at',String(Date.now()));}catch(e){}
    $id('bridgeStatus').textContent='تم تحميل '+invoices.length+' فاتورة، الملف محدَّث بتاريخ '+new Date(j.updated).toLocaleString('ar-EG');
    renderResults('');
@@ -8706,8 +8807,14 @@ function handleToolAction(tool) {
  function showAssigned(){const d=curDoc();
    $id('invAssigned').textContent=d&&d.invoice?('الفاتورة المرتبطة: '+d.invoice.no+' — '+d.invoice.customer+' — '+d.invoice.total.toLocaleString('ar-EG-u-nu-latn')):'لم تُربط بفاتورة بعد';}
  const clean=s=>String(s||'').trim().replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ');
+ let archiveBusy=false;
  async function archiveDoc(d){
+   if(archiveBusy) throw new Error('جارٍ أرشفة أخرى الآن، انتظر حتى تنتهي');
    if(!d.invoice) throw new Error('المستند غير مرتبط بفاتورة');
+   archiveBusy=true; window.__archiveBusy=true;
+   try{
+   // لا تتداخل الأرشفة مع مزامنة جارية حتى لا تُحذف النسخة المعلقة في منتصف الرفع
+   for(let waited=0;window.__syncBusy&&waited<60000;waited+=300) await new Promise(r=>setTimeout(r,300));
    const inv=d.invoice; const [y,m,day]=inv.date.split('-');
    const name=[inv.no,inv.date,clean(inv.customer),inv.total].join('_')+'.pdf';
    let pdf=null;
@@ -8717,16 +8824,29 @@ function handleToolAction(tool) {
    for(let i=0;i<buf.length;i+=32768)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));
    const j=await callBridge({action:'uploadPdf',name,path:[y,MONTHS[Number(m)-1]+' '+Number(m),day+'-'+m+'-'+y],base64:btoa(bin)});
    d.archived=true; d.archiveName=name; d.archiveUrl=j.url;
-   const recs=JSON.parse(localStorage.getItem('scanner_archive_records')||'[]');
-   recs.push({no:inv.no,date:inv.date,customer:inv.customer,total:inv.total,name,url:j.url,at:new Date().toISOString()});
-   localStorage.setItem('scanner_archive_records',JSON.stringify(recs));
+   try{
+     const recs=JSON.parse(localStorage.getItem('scanner_archive_records')||'[]');
+     recs.push({no:inv.no,date:inv.date,customer:inv.customer,total:inv.total,name,url:j.url,at:new Date().toISOString()});
+     localStorage.setItem('scanner_archive_records',JSON.stringify(recs));
+   }catch(e){toast('تمت الأرشفة على Drive، لكن تعذّر حفظ سجلها محليًا لامتلاء مساحة التخزين',true);}
    rememberArchived(inv.no);
-   for(const pg of d.pages){await delBlob(pg.srcId); if(pg.origSrcId)await delBlob(pg.origSrcId);}
+   if(j.exists&&!confirm('هذه الفاتورة موجودة مسبقًا في الأرشيف بنفس الاسم: '+name+'\nهل تريد حذف النسخة المحلية من هذا الجهاز؟ اختر «إلغاء» للاحتفاظ بها.')){
+     try{await saveDoc(d);}catch(e){}
+     renderLibrary();
+     return {name,exists:true,kept:true};
+   }
+   const orphanCandidates=(typeof docBlobCandidates==='function')?docBlobCandidates(d)
+     :d.pages.flatMap(pg=>[pg.srcId,pg.origSrcId,'th_'+pg.id].filter(Boolean));
+   if(typeof invalidateDocThumbs==='function')invalidateDocThumbs(d);
    docs=docs.filter(x=>x.id!==d.id);
    try{await idbOp('docs','delete',d.id);}catch(e){}
+   if(typeof cleanupOrphanBlobs==='function')await cleanupOrphanBlobs(orphanCandidates);
    if(currentId===d.id){currentId=null; if(typeof showLibrary==='function')showLibrary();}
    renderLibrary();
+   archiveBusy=false; window.__archiveBusy=false;
+   try{await window.__syncNow?.();}catch(e){}
    return {name,exists:j.exists};
+   }finally{ archiveBusy=false; window.__archiveBusy=false; }
  }
  // archive overlay: from inside a document, or from the home sidebar button
  function openArchive(openSettings){
@@ -8747,21 +8867,29 @@ function handleToolAction(tool) {
  $id('invClose').onclick=()=>{const o=$id('invOverlay');if(o)o.classList.remove('show');};
  $id('invSearch').oninput=e=>renderResults(e.target.value);
  $id('bridgeSave').onclick=async()=>{const u=$id('bridgeUrl').value.trim(),k=$id('bridgeKey').value.trim();
-   localStorage.setItem('bridge_url',u); localStorage.setItem('bridge_key',k);
-   if(k.length<16){$id('bridgeStatus').textContent='المفتاح الذي لصقته قصير ('+k.length+' حرف) والمفتاح الحقيقي أطول من ذلك بكثير. الصق المفتاح كاملًا ثم اضغط حفظ واختبار';return;}
+   const storedKeyLength=((localStorage.getItem('bridge_key')||'').trim()).length;
+   if(k.length<16){$id('bridgeStatus').textContent='المفتاح الذي لصقته قصير ('+k.length+' حرف) والمفتاح الحقيقي أطول من ذلك بكثير، ولم يُغيَّر المفتاح المحفوظ'+(storedKeyLength>=16?' الحالي':'')+'. الصق المفتاح كاملًا ثم اضغط حفظ واختبار';return;}
+   try{ if(u)localStorage.setItem('bridge_url',u); localStorage.setItem('bridge_key',k); }
+   catch(e){$id('bridgeStatus').textContent='تعذّر حفظ إعدادات الجسر محليًا لامتلاء مساحة التخزين';return;}
    try{await callBridge({action:'ping'});$id('bridgeStatus').textContent='الجسر يعمل ✓';}
    catch(e){$id('bridgeStatus').textContent='خطأ: '+e.message;}};
  $id('bridgeLoad').onclick=()=>loadInvoices().catch(e=>{$id('bridgeStatus').textContent='خطأ: '+e.message;});
+ const setArchiveBtnsDisabled=v=>{const a=$id('invArchiveOne'),b=$id('invArchiveAll');if(a)a.disabled=v;if(b)b.disabled=v;};
  $id('invArchiveOne').onclick=async()=>{const d=curDoc();if(!d){toast('امسح فاتورة وافتحها واربطها أولًا',true);return;}
+   setArchiveBtnsDisabled(true);
    try{toast('جارٍ الأرشفة على Drive…');const r=await archiveDoc(d);
      showAssigned(); renderResults($id('invSearch').value);
-     toast((r.exists?'موجودة مسبقًا في الأرشيف: ':'تمت الأرشفة ✓ ')+r.name);}
-   catch(e){toast('تعذّرت الأرشفة: '+e.message,true);}};
+     toast(r.kept?('موجودة مسبقًا في الأرشيف، واحتُفظ بالنسخة المحلية: '+r.name)
+       :(r.exists?'موجودة مسبقًا في الأرشيف: ':'تمت الأرشفة ✓ ')+r.name);}
+   catch(e){toast('تعذّرت الأرشفة: '+e.message,true);}
+   finally{setArchiveBtnsDisabled(false);}};
  $id('invArchiveAll').onclick=async()=>{
    const list=docs.filter(d=>d.invoice&&!d.archived);
-   if(!list.length){toast('مفيش مستندات مربوطة مستنية أرشفة',true);return;}
+   if(!list.length){toast('لا توجد مستندات مرتبطة بانتظار الأرشفة',true);return;}
+   setArchiveBtnsDisabled(true);
    let ok=0;const failed=[];
-   for(const d of list){try{await archiveDoc(d);ok++;}catch(e){failed.push(d.invoice.no);}}
+   try{for(const d of list){try{await archiveDoc(d);ok++;}catch(e){failed.push(d.invoice.no);}}}
+   finally{setArchiveBtnsDisabled(false);}
    showAssigned(); renderResults($id('invSearch').value);
    toast('تمت أرشفة '+ok+' من '+list.length+(failed.length?'، فشل: '+failed.join('، '):' ✓'),failed.length>0);};
 
@@ -8789,12 +8917,24 @@ function handleToolAction(tool) {
   try{syncMap=JSON.parse(localStorage.getItem(SYNC_KEY)||'{}')||{};}catch(e){syncMap={};}
   const persistMap=()=>{try{localStorage.setItem(SYNC_KEY,JSON.stringify(syncMap));}catch(e){}};
   const bridgeCfg=()=>({url:(localStorage.getItem('bridge_url')||'https://script.google.com/macros/s/AKfycbxyEYwF9BRmTHB1RcbvnDi1_MTILrKkviKxed7JFRzQPnsdBmlKXtGFgtXwGCwc1F1z/exec').trim(),key:(localStorage.getItem('bridge_key')||'').trim()});
+  const cleanBridgeError=msg=>String(msg||'').replace(/https?:\/\/\S+/g,'').replace(/[A-Za-z0-9_-]{24,}/g,'…').replace(/\s+/g,' ').trim().slice(0,200);
   async function callBridgeSync(payload){
     const b=bridgeCfg(); if(!b.url||!b.key) throw new Error('no-bridge');
-    const r=await fetch(b.url,{method:'POST',mode:'cors',redirect:'follow',
-      headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body:JSON.stringify(Object.assign({key:b.key},payload))});
-    const j=await r.json(); if(!j.ok) throw new Error(j.error||'bridge-error'); return j;
+    const ctrl=(typeof AbortController==='function')?new AbortController():null;
+    const timer=ctrl?setTimeout(()=>ctrl.abort(),60000):null;
+    let r;
+    try{
+      r=await fetch(b.url,{method:'POST',mode:'cors',redirect:'follow',
+        headers:{'Content-Type':'text/plain;charset=utf-8'},
+        body:JSON.stringify(Object.assign({key:b.key},payload)),
+        signal:ctrl?ctrl.signal:undefined});
+    }catch(e){
+      if(e&&e.name==='AbortError') throw new Error('انتهت مهلة الاتصال بالجسر (60 ثانية)');
+      throw new Error('تعذّر الاتصال بالجسر');
+    }finally{ if(timer)clearTimeout(timer); }
+    if(!r.ok) throw new Error('رد الجسر بخطأ HTTP '+r.status);
+    let j; try{ j=await r.json(); }catch(e){ throw new Error('رد غير صالح من الجسر'); }
+    if(!j.ok) throw new Error(cleanBridgeError(j.error)||'الجسر رد بخطأ'); return j;
   }
   function setSyncStatus(text){
     const a=$id('syncStatusSide'),b=$id('syncStatusModal');
@@ -8850,9 +8990,20 @@ function handleToolAction(tool) {
 
   // صورة الصفحة الأصلية مصغّرة لحد أقصى 2000px بجودة 0.82، دون قص أو فلتر
   // (خصائص الصفحة تُزامن منفصلة حتى لا تُطبق مرتين على الجهاز الآخر)
-  async function pageImageBase64(page){
-    const blob=await getBlob(page.srcId);
+  async function blobToBase64(blob){
+    const buf=new Uint8Array(await blob.arrayBuffer()); let bin='';
+    for(let i=0;i<buf.length;i+=32768)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));
+    return btoa(bin);
+  }
+  async function pageImageBase64(page,srcId){
+    const blob=await getBlob(srcId||page.srcId);
     if(!blob) throw new Error('صورة صفحة مفقودة محليًا');
+    // صورة JPEG مخزنة أصلًا بلا EXIF وبحد 2000px: تُرسل كما هي دون إعادة ضغط
+    if((blob.type||'')==='image/jpeg'){
+      let dim=null;
+      try{ const bmp0=await createImageBitmap(blob); dim=Math.max(bmp0.width,bmp0.height); if(bmp0.close)bmp0.close(); }catch(e){}
+      if(dim&&dim<=2000) return blobToBase64(blob);
+    }
     let bmp=null;
     try{ bmp=await createImageBitmap(blob,{imageOrientation:'from-image'}); }catch(e){}
     let w,h,draw;
@@ -8875,18 +9026,23 @@ function handleToolAction(tool) {
     if(typeof revokeUrl!=='undefined')URL.revokeObjectURL(revokeUrl);
     const out=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.82));
     if(!out) throw new Error('تعذّر ضغط صورة الصفحة');
-    const buf=new Uint8Array(await out.arrayBuffer()); let bin='';
-    for(let i=0;i<buf.length;i+=32768)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+32768));
-    return btoa(bin);
+    return blobToBase64(out);
   }
 
   async function serializeDoc(d){
     const pages=[];
     for(const p of d.pages||[]){
-      pages.push({id:p.id,srcId:p.srcId,filter:p.filter||'original',
+      const entry={id:p.id,srcId:p.srcId,filter:p.filter||'original',
         brightness:p.brightness||0,contrast:p.contrast||0,rotation:p.rotation||0,
         crop:p.crop||{t:0,b:0,r:0,l:0},ocrText:p.ocrText||'',
-        image:await pageImageBase64(p)});
+        image:await pageImageBase64(p)};
+      if(p.signed)entry.signed=true;
+      if(p.origSrcId){
+        entry.origSrcId=p.origSrcId;
+        if(p.origPageState)entry.origPageState=p.origPageState;
+        try{ entry.origImage=await pageImageBase64(p,p.origSrcId); }catch(e){}
+      }
+      pages.push(entry);
     }
     const copy=Object.assign({},d,{pages});
     delete copy.archived; delete copy.archiveName; delete copy.archiveUrl;
@@ -8903,46 +9059,51 @@ function handleToolAction(tool) {
     const data=JSON.parse(dataStr);
     if(!data||!data.id||!Array.isArray(data.pages)) throw new Error('بيانات مستند غير صالحة');
     const old=docs.find(d=>d.id===data.id);
-    const newSrcIds=new Set();
     const pages=[];
     for(const p of data.pages){
       if(!p.image) throw new Error('صفحة بلا صورة في النسخة المزامنة');
       const srcId=p.srcId||('img_'+uid());
       await putBlob(srcId,base64ToBlob(p.image));
-      newSrcIds.add(srcId);
-      pages.push({id:p.id||uid(),srcId,filter:p.filter||'original',
+      const page={id:p.id||uid(),srcId,filter:p.filter||'original',
         brightness:p.brightness||0,contrast:p.contrast||0,rotation:p.rotation||0,
-        crop:p.crop||{t:0,b:0,r:0,l:0},ocrText:p.ocrText||''});
-    }
-    if(old){
-      for(const p of old.pages||[]){
-        if(p.srcId&&!newSrcIds.has(p.srcId))await delBlob(p.srcId);
-        if(p.origSrcId)await delBlob(p.origSrcId);
-        try{await delBlob('th_'+p.id);}catch(e){}
+        crop:p.crop||{t:0,b:0,r:0,l:0},ocrText:p.ocrText||''};
+      if(p.signed)page.signed=true;
+      if(p.origSrcId&&p.origImage){
+        await putBlob(p.origSrcId,base64ToBlob(p.origImage));
+        page.origSrcId=p.origSrcId;
+        if(p.origPageState)page.origPageState=p.origPageState;
+      }else if(old){
+        // نسخة قديمة من الجهاز الآخر بلا صورة أصلية: احتفظ بأصلية هذا الجهاز إن وُجدت
+        const oldPage=(old.pages||[]).find(op=>op.id===page.id);
+        if(oldPage&&oldPage.origSrcId){
+          page.origSrcId=oldPage.origSrcId;
+          if(oldPage.origPageState)page.origPageState=oldPage.origPageState;
+          if(oldPage.signed)page.signed=true;
+        }
       }
-      if(typeof invalidateDocThumbs==='function')invalidateDocThumbs(old);
+      pages.push(page);
     }
     const doc=Object.assign({},data,{pages,updated:remoteUpdated||data.updated||Date.now()});
     delete doc.archived;
     await idbOp('docs','put',doc);
     const idx=docs.findIndex(d=>d.id===doc.id);
     if(idx>=0)docs[idx]=doc; else docs.push(doc);
+    if(old){
+      if(typeof invalidateDocThumbs==='function')invalidateDocThumbs(old);
+      if(typeof cleanupOrphanBlobs==='function'&&typeof docBlobCandidates==='function')
+        await cleanupOrphanBlobs(docBlobCandidates(old));
+    }
     syncMap[doc.id]=doc.updated; persistMap();
     return doc;
   }
 
   async function removeLocalDoc(id){
     const d=docs.find(x=>x.id===id);
-    if(d){
-      for(const p of d.pages||[]){
-        if(p.srcId)await delBlob(p.srcId);
-        if(p.origSrcId)await delBlob(p.origSrcId);
-        try{await delBlob('th_'+p.id);}catch(e){}
-      }
-      if(typeof invalidateDocThumbs==='function')invalidateDocThumbs(d);
-    }
+    const orphanCandidates=(d&&typeof docBlobCandidates==='function')?docBlobCandidates(d):[];
+    if(d&&typeof invalidateDocThumbs==='function')invalidateDocThumbs(d);
     docs=docs.filter(x=>x.id!==id);
     try{await idbOp('docs','delete',id);}catch(e){}
+    if(typeof cleanupOrphanBlobs==='function')await cleanupOrphanBlobs(orphanCandidates);
     if(currentId===id){currentId=null; if(typeof showLibrary==='function')showLibrary();}
     delete syncMap[id]; persistMap();
   }
@@ -8950,9 +9111,10 @@ function handleToolAction(tool) {
   let syncing=false, syncQueued=false;
   async function syncNow(){
     if(syncing){syncQueued=true;return;}
+    if(window.__archiveBusy){syncQueued=true;return;}
     const b=bridgeCfg();
     if(!b.url||!b.key||!navigator.onLine){setSyncStatus('بانتظار الاتصال');return;}
-    syncing=true; setSyncStatus('جارٍ المزامنة…');
+    syncing=true; window.__syncBusy=true; setSyncStatus('جارٍ المزامنة…');
     let changed=false;
     try{
       const remote=(await callBridgeSync({action:'listPending'})).items||[];
@@ -8993,9 +9155,10 @@ function handleToolAction(tool) {
       }
       setSyncStatus('تمت المزامنة');
     }catch(e){
-      setSyncStatus('بانتظار الاتصال');
+      const msg=cleanBridgeError(e&&e.message);
+      setSyncStatus((!msg||msg==='no-bridge')?'بانتظار الاتصال':'تعذّرت المزامنة: '+msg);
     }finally{
-      syncing=false;
+      syncing=false; window.__syncBusy=false;
       if(syncQueued){syncQueued=false;setTimeout(syncNow,300);}
     }
   }
