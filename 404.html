@@ -6326,7 +6326,7 @@ if ($("#toolPickImportBtn")) {
     }
     const cb = toolPickCallbacks.onImportFiles;
     toolPickInputEl.onchange = e => {
-      const files = e.target.files;
+      const files = [...(e.target.files || [])];
       e.target.value = "";
       $("#toolPickOverlay").classList.remove("show");
       toolPickCallbacks = null;
@@ -6355,7 +6355,7 @@ if ($("#btnScan")) $("#btnScan").onclick = () => openCamera(null);
 if ($("#btnScanAdd")) $("#btnScanAdd").onclick = () => openCamera(current());
 if ($("#nativeCamInput")) {
   $("#nativeCamInput").onchange = async e => {
-    const files = e.target.files;
+    const files = [...(e.target.files || [])]; // نسخ قبل مسح القيمة: FileList حية وتفرغ عند المسح
     const target = camTarget;
     camTarget = null;
     e.target.value = "";
@@ -9449,7 +9449,7 @@ function handleToolAction(tool) {
   setInterval(refreshHome,1500); refreshHome();
 
   /* --- حالة الجلسة والطابور --- */
-  let sessionActive=false, sessionIds=[], awaitingCapture=false, importing=false;
+  let sessionActive=false, sessionIds=[], awaitingCapture=false, importing=false, captureSeq=0;
   let queueIds=[], queueTotal=0, history=[];
   let photoUrl=null, thumbUrls=[], archiving=false;
 
@@ -9484,6 +9484,7 @@ function handleToolAction(tool) {
 
   /* --- التصوير المتتابع --- */
   function startSession(){
+    captureSeq++;
     sessionActive=true; sessionIds=[]; awaitingCapture=true;
     closeOverlay();
     openCamera(null);
@@ -9514,25 +9515,28 @@ function handleToolAction(tool) {
   // إلغاء الكاميرا: عند عودة التركيز دون صورة نعيد عرض الخطوة
   function onReturn(){
     if(!sessionActive||!awaitingCapture||overlay.classList.contains('show'))return;
-    setTimeout(()=>{
-      if(!sessionActive||!awaitingCapture||overlay.classList.contains('show'))return;
-      // الاستيراد أو القص التلقائي ما زال يعمل: ننتظر بدل إلغاء الجلسة وإسقاط الصورة
-      if(importing||window.__importing>0){onReturn();return;}
+    const seq=captureSeq; let tries=0;
+    const check=()=>{
+      if(seq!==captureSeq||!sessionActive||!awaitingCapture||overlay.classList.contains('show'))return;
+      // عودة التركيز قد تسبق تسليم الصورة من الكاميرا أو بدء الاستيراد، فننتظر حتى نحو 5 ثوانٍ قبل اعتبار التصوير ملغيًا
+      if(importing||window.__importing>0){setTimeout(check,900);return;}
+      if(++tries<6){setTimeout(check,900);return;}
       awaitingCapture=false;
       const last=docs.find(x=>x.id===sessionIds[sessionIds.length-1]);
       if(last)showCapture(last);
       else{sessionActive=false;toast('لم يتم التصوير');refreshHome();}
-    },900);
+    };
+    setTimeout(check,900);
   }
   window.addEventListener('focus',onReturn);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden)onReturn();});
 
-  $id('batchNext').onclick=()=>{awaitingCapture=true;closeOverlay();openCamera(null);};
+  $id('batchNext').onclick=()=>{captureSeq++;awaitingCapture=true;closeOverlay();openCamera(null);};
   $id('batchRetake').onclick=async()=>{
     const id=sessionIds.pop();
     const doc=docs.find(x=>x.id===id);
     if(doc)await deleteDocFully(doc);
-    awaitingCapture=true; closeOverlay(); openCamera(null);
+    captureSeq++; awaitingCapture=true; closeOverlay(); openCamera(null);
   };
   $id('batchFinish').onclick=()=>{
     sessionActive=false; awaitingCapture=false;
