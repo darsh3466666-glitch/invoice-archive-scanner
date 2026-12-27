@@ -3549,6 +3549,7 @@ async function loadPageSourceImgUncached(page, key) {
 
 const THUMB_CACHE_MAX = 80;
 const thumbMemCache = new Map();
+let thumbQueue = Promise.resolve();
 
 /* إلغاء مؤجل: الرابط قد يكون معروضًا الآن في <img> ولم يكتمل تحميله بعد */
 function revokeObjectUrlLater(url) {
@@ -3613,15 +3614,21 @@ async function getPageThumbUrl(page) {
       return url;
     }
   } catch (e) {}
-  const cv = await processPage(page, 480);
-  const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.78));
-  if (!blob) throw new Error("تعذّر إنشاء الصورة المصغرة");
-  try { await idbOp("blobs", "put", { id: thumbKey, blob, sig }); } catch (e) {}
-  const url = URL.createObjectURL(blob);
-  invalidatePageThumb(page.id);
-  thumbMemCache.set(memKey, url);
-  evictThumbCache();
-  return url;
+  // توليد المصغرات واحدة تلو الأخرى: تشغيلها كلها معًا يجمّد الواجهة على الموبايل
+  const run = thumbQueue.then(async () => {
+    if (thumbMemCache.has(memKey)) return thumbMemCache.get(memKey);
+    const cv = await processPage(page, 480);
+    const blob = await new Promise(r => cv.toBlob(r, "image/jpeg", 0.78));
+    if (!blob) throw new Error("تعذّر إنشاء الصورة المصغرة");
+    try { await idbOp("blobs", "put", { id: thumbKey, blob, sig }); } catch (e) {}
+    const url = URL.createObjectURL(blob);
+    invalidatePageThumb(page.id);
+    thumbMemCache.set(memKey, url);
+    evictThumbCache();
+    return url;
+  });
+  thumbQueue = run.catch(() => {});
+  return run;
 }
 
 /* =========================================================================
@@ -4023,7 +4030,7 @@ async function pageDataUrl(page, maxDim, quality = 0.88, opts) {
   return (await processPage(page, maxDim, opts)).toDataURL("image/jpeg", quality);
 }
 
-async function fileToStoredBlob(file, maxDim = 2200) {
+async function fileToStoredBlob(file, maxDim = 2000) { // حد 2000px: المزامنة ترسل JPEG كما هو دون إعادة معالجة
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise((res, rej) => {
@@ -9234,6 +9241,7 @@ function handleToolAction(tool) {
   async function syncNow(){
     if(syncing){syncQueued=true;return;}
     if(window.__archiveBusy){syncQueued=true;return;}
+    if(window.__batchBusy){setSyncStatus('ستتم المزامنة بعد إنهاء التصوير');scheduleSync(5000);return;}
     const b=bridgeCfg();
     if(!b.url||!b.key||!navigator.onLine){setSyncStatus('بانتظار الاتصال');return;}
     syncing=true; window.__syncBusy=true; setSyncStatus('جارٍ المزامنة…');
@@ -9464,6 +9472,9 @@ function handleToolAction(tool) {
       $id('batchStep'+s).style.display=(s===step)?'':'none';});
   }
   function closeOverlay(){
+    const wasBusy=window.__batchBusy;
+    window.__batchBusy=sessionActive;
+    if(wasBusy&&!sessionActive)setTimeout(()=>{if(window.__syncNow)__syncNow();},500);
     overlay.classList.remove('show');
     if(photoUrl){URL.revokeObjectURL(photoUrl);photoUrl=null;}
     thumbUrls.forEach(u=>URL.revokeObjectURL(u)); thumbUrls=[];
@@ -9487,7 +9498,7 @@ function handleToolAction(tool) {
   /* --- التصوير المتتابع --- */
   function startSession(){
     captureSeq++;
-    sessionActive=true; sessionIds=[]; awaitingCapture=true;
+    sessionActive=true; window.__batchBusy=true; sessionIds=[]; awaitingCapture=true;
     closeOverlay();
     openCamera(null);
   }
@@ -9526,7 +9537,8 @@ function handleToolAction(tool) {
       awaitingCapture=false;
       const last=docs.find(x=>x.id===sessionIds[sessionIds.length-1]);
       if(last)showCapture(last);
-      else{sessionActive=false;toast('لم يتم التصوير');refreshHome();}
+      else{sessionActive=false;window.__batchBusy=false;toast('لم يتم التصوير');refreshHome();
+        setTimeout(()=>{if(window.__syncNow)__syncNow();},500);}
     };
     setTimeout(check,900);
   }
@@ -9541,7 +9553,8 @@ function handleToolAction(tool) {
     captureSeq++; awaitingCapture=true; closeOverlay(); openCamera(null);
   };
   $id('batchFinish').onclick=()=>{
-    sessionActive=false; awaitingCapture=false;
+    sessionActive=false; window.__batchBusy=false; awaitingCapture=false;
+    setTimeout(()=>{if(window.__syncNow)__syncNow();},500);
     const mine=sessionIds.filter(id=>{const d=docs.find(x=>x.id===id);return d&&!d.invoice&&!d.archived;});
     sessionIds=[];
     if(mine.length)openLinkQueue();
