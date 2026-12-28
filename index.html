@@ -584,6 +584,12 @@ button.soft {
   color: var(--accent-text);
 }
 button.soft:hover:not(:disabled) { border-color: var(--accent); background: var(--accent-soft); }
+button.soft:disabled, button.primary:disabled, #bhArchive:disabled {
+  background: var(--panel3);
+  border-color: var(--line2);
+  color: var(--muted);
+  opacity: 1;
+}
 button.danger {
   background: var(--danger-soft);
   border-color: var(--danger-line);
@@ -850,7 +856,8 @@ main {
   justify-content: space-between;
 }
 .storage-track { flex: 0 0 64px; height: 4px; border-radius: 999px; background: var(--line2); overflow: hidden; }
-.storage-track i { display: block; height: 100%; width: 2%; background: var(--accent); border-radius: inherit; transition: width 240ms var(--ease); }
+.storage-track i { display: block; height: 100%; width: 0%; background: var(--accent); border-radius: inherit; transition: width 240ms var(--ease); }
+#storageFill[style*="width: 0%"], #storageFill[style*="width: 1%"] { opacity: 0 !important; }
 .storage-bar-wrap.warn .storage-track { flex: 0 0 88px; height: 5px; }
 .storage-bar-wrap.warn .storage-track i { background: var(--danger); }
 
@@ -868,8 +875,174 @@ main {
 /* ---------- Pending Invoices Grid ---------- */
 .doc-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(248px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(268px, 1fr));
   gap: 12px;
+}
+.bundle-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow-sm);
+  min-width: 0;
+  transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease);
+}
+.bundle-card:hover { border-color: var(--line2); box-shadow: var(--shadow); }
+.bundle-mosaic {
+  position: relative;
+  height: 184px;
+  background: var(--panel2);
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  cursor: pointer;
+  overflow: hidden;
+}
+.bundle-mosaic.one { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+.bundle-mosaic.two { grid-template-rows: 1fr; }
+.bundle-mosaic img { width: 100%; height: 100%; object-fit: cover; object-position: top center; display: block; background: var(--panel2); }
+.bundle-mosaic .b-tile-empty { background: var(--panel3); }
+.bundle-count-chip {
+  position: absolute;
+  top: 8px;
+  inset-inline-start: 8px;
+  background: rgba(20, 20, 19, 0.82);
+  color: #FFFFFF;
+  font-size: 0.76rem;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.bundle-body { padding: 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.bundle-title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bundle-title { font-weight: 700; font-size: 0.98rem; color: var(--ink); font-variant-numeric: tabular-nums; cursor: pointer; }
+.bundle-status { font-size: 0.84rem; color: var(--muted); font-variant-numeric: tabular-nums; line-height: 1.45; }
+.bundle-warn { display: inline-block; margin-inline-start: 6px; padding: 1px 7px; border-radius: 6px; font-size: 0.74rem; font-weight: 700; background: var(--danger-soft); color: var(--danger); border: 1px solid var(--danger-line); }
+.bundle-acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: auto; padding-top: 6px; }
+.bundle-acts button { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 6px 10px; font-size: 0.86rem; white-space: nowrap; }
+
+/* ---------- Bundle Viewer Modal ---------- */
+#bundleOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 105;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(17, 18, 20, 0.56);
+  padding: 12px;
+  overflow-y: auto;
+}
+#bundleOverlay.show { display: flex; }
+#bundleCard {
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 16px;
+  width: min(920px, 100%);
+  max-height: 94dvh;
+  overflow-y: auto;
+  box-shadow: var(--shadow-lg);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+#bundleHead { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#bundleTitle { margin: 0; font-size: 1.08rem; font-weight: 700; flex: 1 1 160px; min-width: 0; font-variant-numeric: tabular-nums; }
+#bundleCount { font-size: 0.86rem; font-weight: 700; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.bundle-mode-seg { display: inline-flex; border: 1px solid var(--line2); border-radius: var(--radius); overflow: hidden; background: var(--panel2); }
+.bundle-mode-seg button { border: 0; border-radius: 0; min-height: 44px; padding: 0 12px; font-size: 0.84rem; background: transparent; color: var(--muted); }
+.bundle-mode-seg button.on { background: var(--panel); color: var(--ink); font-weight: 700; box-shadow: var(--shadow-sm); }
+.bundle-quick-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.bundle-quick-row button { flex: 1 1 140px; min-height: 44px; }
+.bundle-banner {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  font-size: 0.88rem;
+  font-weight: 600;
+  background: var(--panel2);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.bundle-banner.linked { background: var(--warn-soft); border-color: var(--warn-line); color: var(--warn); }
+.bundle-banner.exists { background: var(--danger-soft); border-color: var(--danger-line); color: var(--danger); }
+.bundle-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-height: 260px;
+  max-height: 54dvh;
+  overflow: hidden;
+  padding: 8px;
+  touch-action: pan-y;
+}
+.bundle-stage img { max-width: 100%; max-height: calc(54dvh - 16px); object-fit: contain; display: block; border-radius: 6px; box-shadow: var(--shadow-sm); }
+.bundle-nav-row { display: flex; align-items: center; gap: 8px; }
+.bundle-nav-row button { flex: 1 1 0; min-height: 44px; }
+#bundlePos { flex: 0 0 auto; min-width: 66px; text-align: center; font-weight: 700; font-size: 0.9rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.bundle-item-acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.bundle-item-acts button { flex: 1 1 72px; min-height: 44px; padding: 6px 8px; font-size: 0.86rem; }
+.bundle-strip {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+  scrollbar-width: thin;
+}
+.bundle-strip button {
+  flex: 0 0 60px;
+  height: 76px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  position: relative;
+  border: 2px solid var(--line);
+  background: var(--panel2);
+}
+.bundle-strip button.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+.bundle-strip button img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bundle-strip button .st-dot { position: absolute; top: 3px; inset-inline-end: 3px; width: 9px; height: 9px; border-radius: 999px; background: var(--warn-line); border: 1px solid #fff; }
+.bundle-strip button .st-dot.exists { background: var(--danger); }
+.bundle-strip button .st-idx { position: absolute; bottom: 2px; inset-inline-start: 2px; background: rgba(20,20,19,.78); color: #fff; font-size: 0.68rem; font-weight: 700; padding: 0 4px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.bundle-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 8px; }
+.bundle-grid button {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: var(--radius);
+  border: 1px solid var(--line2);
+  background: var(--panel);
+  text-align: start;
+  white-space: normal;
+  min-height: 44px;
+}
+.bundle-grid button img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: top center; display: block; background: var(--panel2); }
+.bundle-grid button .bg-cap { padding: 6px 8px; font-size: 0.78rem; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) {
+  #bundleTitle { order: 1; flex: 1 1 auto; }
+  #bundleCount { order: 2; }
+  #bundleClose { order: 3; }
+  .bundle-mode-seg { order: 4; flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  #bundleOverlay { padding: 6px; align-items: stretch; }
+  #bundleCard { padding: 12px; max-height: 100dvh; border-radius: var(--radius); }
+  .bundle-stage { max-height: 46dvh; }
+  .bundle-stage img { max-height: calc(46dvh - 16px); }
 }
 .card {
   background: var(--panel);
@@ -1146,6 +1319,12 @@ main {
 .modal .foot button { flex: 1 1 auto; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .form-grid label { display: grid; gap: 5px; font-size: 0.88rem; font-weight: 600; color: var(--ink-2); }
+@media (max-width: 600px) {
+  #bundleTitle { order: 1; flex: 1 1 auto; }
+  #bundleCount { order: 2; }
+  #bundleClose { order: 3; }
+  .bundle-mode-seg { order: 4; flex: 1 1 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
 
 /* ---------- Page Editor ---------- */
@@ -1387,7 +1566,7 @@ main {
 .toast {
   position: fixed;
   inset-inline: 16px;
-  top: calc(74px + env(safe-area-inset-top, 0px));
+  top: calc(78px + env(safe-area-inset-top, 0px));
   margin-inline: auto;
   max-width: 440px;
   width: fit-content;
@@ -1410,7 +1589,7 @@ main {
 .toast.show { opacity: 1; transform: translateY(0); }
 .toast.err { background: #B91C1C; color: #FFFFFF; }
 @media (max-width: 440px) {
-  .toast { top: calc(122px + env(safe-area-inset-top, 0px)); }
+  .toast { top: calc(124px + env(safe-area-inset-top, 0px)); }
 }
 
 .shortcuts-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
@@ -1784,6 +1963,7 @@ main {
       <div class="b-row" style="margin-top:12px"><button type="button" class="primary" id="batchNext">تصوير التالي</button></div>
       <div class="b-row" style="margin-top:8px">
         <button type="button" id="batchRetake">إعادة التصوير</button>
+        <button type="button" id="batchViewBundle">عرض الحزمة</button>
         <button type="button" id="batchFinish">إنهاء والربط</button>
       </div>
     </div>
@@ -1813,6 +1993,47 @@ main {
       <div class="b-row"><button type="button" class="primary" id="batchScanMore">تصوير فاتورة</button></div>
       <div class="b-row" style="margin-top:8px"><button type="button" id="batchHomeBtn">الرئيسية</button></div>
     </div>
+  </div>
+</div>
+
+<!-- Date Bundle Viewer Overlay (One-by-One + Grid) -->
+<div id="bundleOverlay" role="dialog" aria-modal="true" aria-label="عرض حزمة الفواتير">
+  <div id="bundleCard">
+    <div id="bundleHead">
+      <h3 id="bundleTitle">حزمة اليوم</h3>
+      <span id="bundleCount"></span>
+      <div class="bundle-mode-seg" role="group" aria-label="وضع عرض الحزمة">
+        <button type="button" id="bundleModeSeq" class="on">واحدة واحدة</button>
+        <button type="button" id="bundleModeGrid">الشبكة</button>
+      </div>
+      <button type="button" class="icon-only" id="bundleClose" aria-label="إغلاق">
+        <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="bundle-quick-row">
+      <button type="button" id="bundleScanMore">تصوير للحزمة</button>
+      <button type="button" class="primary" id="bundleLinkArchive">ربط وأرشفة الحزمة</button>
+    </div>
+    <div id="bundleSeqPane">
+      <div id="bundleBanner" class="bundle-banner"></div>
+      <div class="bundle-stage" id="bundleStage">
+        <img id="bundleMainImg" alt="معاينة الفاتورة">
+      </div>
+      <div class="bundle-nav-row" style="margin-top:8px">
+        <button type="button" id="bundlePrev">السابق</button>
+        <span id="bundlePos">0 / 0</span>
+        <button type="button" id="bundleNext">التالي</button>
+      </div>
+      <div class="bundle-item-acts" style="margin-top:8px">
+        <button type="button" class="soft" id="bundleActLink">ربط</button>
+        <button type="button" id="bundleActEdit">تعديل</button>
+        <button type="button" id="bundleActPdf">PDF</button>
+        <button type="button" id="bundleActPrint">طباعة</button>
+        <button type="button" class="danger" id="bundleActDel">حذف</button>
+      </div>
+      <div class="bundle-strip" id="bundleStrip" aria-label="صور الحزمة"></div>
+    </div>
+    <div id="bundleGridPane" class="bundle-grid hidden"></div>
   </div>
 </div>
 
@@ -1916,6 +2137,36 @@ main {
   function safeFileName(name) {
     const s = safeFilePart(name, "مستند").slice(0, 120).replace(/[. ]+$/, "");
     return s || "مستند";
+  }
+
+  function localYMDFromTs(ts) {
+    const dt = new Date(Number(ts) || Date.now());
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(dt.getDate()).padStart(2, "0")}`;
+  }
+  const localTodayYMD = () => localYMDFromTs(Date.now());
+  function docGroupDate(d) {
+    if (d && typeof d.batchDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(d.batchDate) && isValidIsoDate(d.batchDate)) {
+      return d.batchDate;
+    }
+    return localYMDFromTs((d && (d.created || d.updated)) || Date.now());
+  }
+  function formatBundleDate(ymd) {
+    const m = String(ymd || "").match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? `${m[3]}-${m[2]}-${m[1]}` : String(ymd || "");
+  }
+  function groupDocsByDate(list) {
+    const map = new Map();
+    for (const d of list || []) {
+      const k = docGroupDate(d);
+      if (!map.has(k)) map.set(k, []);
+      map.get(k).push(d);
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([date, items]) => ({
+        date,
+        docs: items.slice().sort((a, b) => ((a.created || a.updated || 0) - (b.created || b.updated || 0)) || String(a.id).localeCompare(String(b.id)))
+      }));
   }
 
   function isValidIsoDate(s) {
@@ -3174,6 +3425,7 @@ main {
     ids: [],
     expecting: false,
     pendingRetakeDeleteId: null,
+    scopeDate: null,
     captureSeq: 0,
     queueIds: [],
     queueTotal: 0,
@@ -3184,6 +3436,7 @@ main {
     returnTimer: null,
     returnStartedAt: 0
   };
+  let bundle = { date: null, idx: 0, mode: "seq", previewSeq: 0, swipeX: null };
 
   function persistBatchSession() {
     try {
@@ -3243,7 +3496,10 @@ main {
       }
       toast("جارٍ تجهيز الصور محليًا…");
       const newPages = [];
-      for (const f of imgs) {
+      const todayKey = localTodayYMD();
+      for (let i = 0; i < imgs.length; i++) {
+        const f = imgs[i];
+        toast(imgs.length > 1 ? `جارٍ معالجة ${i + 1} من ${imgs.length}…` : "جارٍ تجهيز الصورة محليًا…");
         const rawSrcId = await fileToStoredBlob(f, MAX_PROCESS_DIM);
         let pg = newPage(rawSrcId, "magic");
         try {
@@ -3269,18 +3525,16 @@ main {
         resultDoc = targetDoc;
         toast("أُضيفت الصفحات ✓");
       } else if (isBatchCapture) {
-        // In batch mode every photo is an invoice; if multiple selected, keep all pages on one invoice doc or separate? Camera sends 1.
         const d = newDoc(imgs.length === 1 ? baseName(imgs[0].name) : stampName(), newPages);
+        d.batchDate = todayKey;
         docs.unshift(d);
         await saveDoc(d, true);
         resultDoc = d;
       } else {
-        // Gallery upload: each image as a separate invoice doc if multiple? Keep existing ergonomic rule:
-        // single doc with multi-page when adding to existing, or 1 invoice doc per batch upload?
-        // Actually invoices are often 1 page each; if 1 photo -> 1 doc, if >1 photos -> separate invoice docs for easy linking!
         const created = [];
         for (let i = 0; i < newPages.length; i++) {
           const d = newDoc(baseName(imgs[i].name), [newPages[i]]);
+          d.batchDate = todayKey;
           docs.unshift(d);
           await saveDoc(d, true);
           created.push(d);
@@ -3292,7 +3546,8 @@ main {
           openDoc(created[0].id);
           toast("تم رفع الفاتورة ✓");
         } else {
-          toast(`تم رفع ${created.length} فواتير ✓ اضغط «قيد الربط» لربطها`);
+          toast(`تمت معالجة ${created.length} فواتير ضمن حزمة اليوم ✓`);
+          openBundle(todayKey, created[0].id);
         }
       }
       return resultDoc;
@@ -3493,9 +3748,11 @@ main {
     return { d, pages: sel };
   }
 
-  async function smartPrint() {
-    const target = smartPagesForCurrent();
-    if (!target) return;
+  async function smartPrint(docOverride, pagesOverride) {
+    const target = docOverride
+      ? { d: docOverride, pages: pagesOverride || docOverride.pages }
+      : smartPagesForCurrent();
+    if (!target || !target.pages || !target.pages.length) return;
     toast("جارٍ تجهيز الطباعة…");
     try {
       const blob = await buildPdfBlob(target.pages, { pageSize: "a4", quality: 0.88, margin: 14 });
@@ -3920,7 +4177,7 @@ main {
   }
 
   function isDocActivelyEdited(id) {
-    if ($id("batchOverlay").classList.contains("show")) return true;
+    if ($id("batchOverlay").classList.contains("show") || $id("bundleOverlay").classList.contains("show")) return true;
     if (currentId === id && (
       $id("editOverlay").classList.contains("show") ||
       $id("invOverlay").classList.contains("show") ||
@@ -4192,13 +4449,13 @@ main {
         const used = est.usage || 0;
         const quota = est.quota || 1;
         const mb = (used / (1024 * 1024)).toFixed(1);
-        const pct = clamp((used / quota) * 100, 2, 100);
+        const pct = used <= 0 ? 0 : clamp((used / quota) * 100, 1, 100);
         const low = pct >= 80;
         if (box) box.classList.toggle("warn", low);
         txt.textContent = low
           ? `تحذير: المساحة ممتلئة تقريبًا (${Math.round(pct)}%) — ${mb} MB`
           : `التخزين المحلي: ${mb} MB (${docs.length} فاتورة)`;
-        if (fill) fill.style.width = pct + "%";
+        if (fill) { fill.style.width = pct + "%"; fill.style.opacity = pct > 0 ? "1" : "0"; }
         return;
       }
     } catch (e) {}
@@ -4244,12 +4501,61 @@ main {
         : "لا توجد فواتير معلّقة الآن. صوّر فاتورة أو ارفع صورًا من المعرض لتبدأ.";
     }
     const frag = document.createDocumentFragment();
+    if (!query) {
+      const todayKey = localTodayYMD();
+      const groups = groupDocsByDate(list);
+      for (const g of groups) {
+        const isToday = g.date === todayKey;
+        const uCnt = unlinkedDocs(g.docs).length;
+        const lCnt = linkedDocs(g.docs).length;
+        const exCnt = g.docs.filter(d => d.existsOnDrive).length;
+        const n = g.docs.length;
+        const countLabel = n === 1 ? "فاتورة واحدة" : (n === 2 ? "فاتورتان" : `${n} فواتير`);
+        const titleLabel = isToday ? `حزمة اليوم · ${formatBundleDate(g.date)}` : `حزمة ${formatBundleDate(g.date)}`;
+        const thumbs = g.docs.slice(0, 4);
+        const mosaicCls = thumbs.length === 1 ? "one" : (thumbs.length === 2 ? "two" : "");
+        const mosaicSlots = thumbs.map((d, idx) => `<img alt="" data-bm="${idx}">`).join("") +
+          (thumbs.length === 3 ? '<span class="b-tile-empty" aria-hidden="true"></span>' : "");
+        const card = document.createElement("div");
+        card.className = "bundle-card";
+        card.innerHTML = `
+          <div class="bundle-mosaic ${mosaicCls}" data-bopen="${esc(g.date)}">
+            ${mosaicSlots}
+            <span class="bundle-count-chip">${countLabel}</span>
+          </div>
+          <div class="bundle-body">
+            <div class="bundle-title-row">
+              <div class="bundle-title" data-bopen="${esc(g.date)}">${esc(titleLabel)}</div>
+            </div>
+            <div class="bundle-status">${uCnt} بانتظار الربط · ${lCnt} جاهزة للأرشفة${exCnt ? `<span class="bundle-warn">${exCnt} على Drive</span>` : ""}</div>
+            <div class="bundle-acts">
+              <button class="primary small" data-bopen="${esc(g.date)}" type="button">تصفح الحزمة</button>
+              ${isToday ? '<button class="small" data-bscan="1" type="button">تصوير المزيد</button>' : ""}
+              <button class="small soft" data-blink="${esc(g.date)}" type="button">ربط وأرشفة</button>
+            </div>
+          </div>`;
+        frag.appendChild(card);
+        thumbs.forEach((d, idx) => {
+          const p = d.pages && d.pages[0];
+          if (!p) return;
+          getPageThumbUrl(p, myGen).then(u => {
+            if (!u || myGen !== thumbGen) return;
+            const im = card.querySelector(`[data-bm="${idx}"]`);
+            if (im) im.src = u;
+          }).catch(() => {});
+        });
+      }
+      grid.appendChild(frag);
+      refreshHome();
+      return;
+    }
+
     for (const d of list) {
       const card = document.createElement("div");
       card.className = "card";
       const statusHtml = d.existsOnDrive
         ? '<span class="status-chip exists">موجودة على Drive</span>'
-        : (d.invoice ? `<span class="status-chip linked">مرتبطة: ${esc(d.invoice.no)}</span>` : '<span class="status-chip">بانتظار الربط</span>');
+        : (d.invoice ? `<span class="status-chip linked">مرتبطة: ${esc(d.invoice.no)}</span>` : `<span class="status-chip">${esc(formatBundleDate(docGroupDate(d)))}</span>`);
       const invLine = d.invoice
         ? `<div class="inv-line">${esc(d.invoice.customer)} — ${fmtNum(d.invoice.total)}</div>`
         : "";
@@ -4572,6 +4878,7 @@ main {
     $id("editOverlay").classList.remove("show");
     await cleanupEditCreatedBlobs(null);
     editDraft = null; editIdx = null;
+    if ($id("bundleOverlay").classList.contains("show")) renderBundle();
     flushDeferredRemoteDeletes();
   }
 
@@ -4760,7 +5067,120 @@ main {
 
   function closeArchive() {
     $id("invOverlay").classList.remove("show");
+    if ($id("bundleOverlay").classList.contains("show")) renderBundle();
     flushDeferredRemoteDeletes();
+  }
+
+  /* ---------- Bundle Viewer (Date-Grouped One-by-One + Grid) ---------- */
+  function bundleDocsForDate(dateStr) {
+    return docs
+      .filter(d => !d.archived && docGroupDate(d) === dateStr)
+      .sort((a, b) => ((a.created || a.updated || 0) - (b.created || b.updated || 0)) || String(a.id).localeCompare(String(b.id)));
+  }
+
+  function openBundle(dateStr, startDocId) {
+    bundle.date = dateStr || localTodayYMD();
+    bundle.mode = "seq";
+    const list = bundleDocsForDate(bundle.date);
+    if (!list.length) { toast("لا توجد فواتير في هذه الحزمة"); return; }
+    bundle.idx = startDocId ? Math.max(0, list.findIndex(d => d.id === startDocId)) : 0;
+    $id("bundleOverlay").classList.add("show");
+    renderBundle();
+  }
+
+  function closeBundle() {
+    bundle.previewSeq++;
+    $id("bundleOverlay").classList.remove("show");
+    if ($id("docView").classList.contains("hidden")) { currentId = null; renderLibrary(); }
+    flushDeferredRemoteDeletes();
+  }
+
+  function bundleStep(delta) {
+    const list = bundleDocsForDate(bundle.date);
+    if (!list.length) return;
+    bundle.idx = clamp(bundle.idx + delta, 0, list.length - 1);
+    renderBundle();
+  }
+
+  function renderBundle() {
+    const list = bundleDocsForDate(bundle.date);
+    if (!list.length) { closeBundle(); return; }
+    bundle.idx = clamp(bundle.idx, 0, list.length - 1);
+    const isToday = bundle.date === localTodayYMD();
+    const countLabel = list.length === 1 ? "فاتورة واحدة" : (list.length === 2 ? "فاتورتان" : `${list.length} فواتير`);
+    $id("bundleTitle").textContent = isToday ? `حزمة اليوم · ${formatBundleDate(bundle.date)}` : `حزمة ${formatBundleDate(bundle.date)}`;
+    $id("bundleCount").textContent = countLabel;
+    $id("bundleScanMore").style.display = isToday ? "" : "none";
+    $id("bundleModeSeq").classList.toggle("on", bundle.mode === "seq");
+    $id("bundleModeGrid").classList.toggle("on", bundle.mode === "grid");
+    $id("bundleSeqPane").classList.toggle("hidden", bundle.mode !== "seq");
+    $id("bundleGridPane").classList.toggle("hidden", bundle.mode !== "grid");
+
+    cancelPendingThumbs();
+    const myGen = thumbGen;
+
+    if (bundle.mode === "grid") {
+      const gp = $id("bundleGridPane");
+      gp.innerHTML = list.map((d, i) => {
+        const cap = d.invoice ? `${d.invoice.no} — ${d.invoice.customer}` : d.name;
+        return `<button type="button" data-bidx="${i}"><img alt="" data-bgt="${i}"><span class="bg-cap">${esc(cap)}</span></button>`;
+      }).join("");
+      gp.querySelectorAll("button").forEach(btn => {
+        btn.onclick = () => { bundle.idx = Number(btn.dataset.bidx) || 0; bundle.mode = "seq"; renderBundle(); };
+      });
+      list.forEach((d, i) => {
+        const p = d.pages && d.pages[0];
+        if (!p) return;
+        getPageThumbUrl(p, myGen).then(u => {
+          if (!u || myGen !== thumbGen) return;
+          const im = gp.querySelector(`[data-bgt="${i}"]`);
+          if (im) im.src = u;
+        }).catch(() => {});
+      });
+      return;
+    }
+
+    const d = list[bundle.idx];
+    const banner = $id("bundleBanner");
+    banner.className = "bundle-banner" + (d.existsOnDrive ? " exists" : (d.invoice ? " linked" : ""));
+    banner.textContent = d.existsOnDrive
+      ? `موجودة على Drive · ${d.invoice ? d.invoice.no : d.name}`
+      : (d.invoice
+        ? `مرتبطة: ${d.invoice.no} — ${d.invoice.customer} — الإجمالي ${fmtNum(d.invoice.total)}`
+        : `بانتظار الربط · ${d.name}`);
+    $id("bundlePos").textContent = `${bundle.idx + 1} / ${list.length}`;
+    $id("bundlePrev").disabled = bundle.idx <= 0;
+    $id("bundleNext").disabled = bundle.idx >= list.length - 1;
+
+    const seq = ++bundle.previewSeq;
+    const imgEl = $id("bundleMainImg");
+    imgEl.removeAttribute("src");
+    const p0 = d.pages && d.pages[0];
+    if (p0) {
+      pageDataUrl(p0, 1400, 0.88).then(url => {
+        if (seq === bundle.previewSeq && $id("bundleOverlay").classList.contains("show")) imgEl.src = url;
+      }).catch(() => {});
+    }
+
+    const strip = $id("bundleStrip");
+    strip.innerHTML = list.map((item, i) => {
+      const dot = item.existsOnDrive ? '<span class="st-dot exists"></span>' : (item.invoice ? '<span class="st-dot"></span>' : "");
+      return `<button type="button" data-bsi="${i}" class="${i === bundle.idx ? "on" : ""}" aria-label="فاتورة ${i + 1}"><img alt="" data-bst="${i}">${dot}<span class="st-idx">${i + 1}</span></button>`;
+    }).join("");
+    strip.querySelectorAll("button").forEach(btn => {
+      btn.onclick = () => { bundle.idx = Number(btn.dataset.bsi) || 0; renderBundle(); };
+    });
+    const activeThumb = strip.querySelector(".on");
+    if (activeThumb && activeThumb.scrollIntoView) activeThumb.scrollIntoView({ inline: "center", block: "nearest" });
+    list.forEach((item, i) => {
+      const p = item.pages && item.pages[0];
+      if (!p) return;
+      getPageThumbUrl(p, myGen).then(u => {
+        if (!u || myGen !== thumbGen) return;
+        const im = strip.querySelector(`[data-bst="${i}"]`);
+        if (im) im.src = u;
+      }).catch(() => {});
+    });
   }
 
   /* ---------- Batch Overlay (Thumbnails in summary, Safe Retake, Full Mutex) ---------- */
@@ -4798,11 +5218,22 @@ main {
     } catch (e) {}
   }
 
-  function startBatchSession() {
+  function scopedDocsList(list) {
+    return batch.scopeDate ? list.filter(d => docGroupDate(d) === batch.scopeDate) : list;
+  }
+
+  function startBatchSession(appendToday) {
     batch.captureSeq++;
     batch.active = true;
     batch.expecting = true;
-    batch.ids = [];
+    if (!appendToday) {
+      batch.ids = [];
+      batch.scopeDate = localTodayYMD();
+    } else if (!batch.ids.length) {
+      const todayKey = localTodayYMD();
+      batch.ids = docs.filter(d => !d.archived && docGroupDate(d) === todayKey).map(d => d.id);
+      batch.scopeDate = todayKey;
+    }
     batch.pendingRetakeDeleteId = null;
     batch.returnStartedAt = 0;
     window.__batchBusy = true;
@@ -4812,7 +5243,7 @@ main {
   }
 
   async function showBatchCapture(doc) {
-    showBatchStep("Capture", "بعد التصوير", `تم تصوير ${batch.ids.length}`);
+    showBatchStep("Capture", "بعد التصوير", `تم تصوير ${batch.ids.length} — حزمة اليوم`);
     await setBatchPhoto($id("batchCapPhoto"), doc);
   }
 
@@ -4825,10 +5256,16 @@ main {
     return null;
   }
 
-  function openLinkQueue() {
-    batch.queueIds = sortQueue(docs);
+  function openLinkQueue(scopeDate) {
+    if (scopeDate !== undefined) batch.scopeDate = scopeDate || null;
+    const pool = scopedDocsList(docs);
+    batch.queueIds = sortQueue(pool);
     batch.queueTotal = batch.queueIds.length;
-    if (!batch.queueIds.length) { toast("لا توجد فواتير قيد الربط"); return; }
+    if (!batch.queueIds.length) {
+      if (linkedDocs(pool).length) { openBatchSummary(); return; }
+      toast("لا توجد فواتير قيد الربط");
+      return;
+    }
     $id("batchSearch").value = "";
     renderBatchLink();
     ensureInvoices().then(() => {
@@ -4839,7 +5276,7 @@ main {
   async function renderBatchLink() {
     const doc = currentQueueDoc();
     if (!doc) {
-      if (linkedDocs(docs).length) openBatchSummary();
+      if (linkedDocs(scopedDocsList(docs)).length) openBatchSummary();
       else { closeBatchOverlay(); toast("لا توجد فواتير مرتبطة"); }
       return;
     }
@@ -4904,8 +5341,9 @@ main {
   }
 
   async function openBatchSummary() {
-    const linked = linkedDocs(docs).slice().sort((a, b) => (a.created || a.updated || 0) - (b.created || b.updated || 0));
-    const unlinked = unlinkedDocs(docs).length;
+    const pool = scopedDocsList(docs);
+    const linked = linkedDocs(pool).slice().sort((a, b) => (a.created || a.updated || 0) - (b.created || b.updated || 0));
+    const unlinked = unlinkedDocs(pool).length;
     showBatchStep("Summary", "ملخص الدفعة", linked.length ? `${linked.length} مرتبطة` : "");
     cancelPendingThumbs();
     const myGen = thumbGen;
@@ -4938,13 +5376,13 @@ main {
   $id("syncStatusBtn").onclick = syncNow;
   $id("btnBridgeSettings").onclick = () => openArchive(true);
 
-  $id("bhScan").onclick = startBatchSession;
-  $id("btnEmptyScan").onclick = startBatchSession;
+  $id("bhScan").onclick = () => startBatchSession(false);
+  $id("btnEmptyScan").onclick = () => startBatchSession(false);
   $id("btnGallery").onclick = () => $id("galleryInput").click();
   $id("btnEmptyGallery").onclick = () => $id("galleryInput").click();
   $id("btnArchiveHome").onclick = () => openArchive(false);
-  $id("bhQueue").onclick = () => { batch.history = []; openLinkQueue(); };
-  $id("bhArchive").onclick = openBatchSummary;
+  $id("bhQueue").onclick = () => { batch.history = []; openLinkQueue(null); };
+  $id("bhArchive").onclick = () => { batch.scopeDate = null; openBatchSummary(); };
 
   $id("search").addEventListener("input", e => {
     const v = e.target.value;
@@ -4955,6 +5393,12 @@ main {
   $id("sortSelect").addEventListener("change", e => { sortBy = e.target.value; renderLibrary(); });
 
   $id("docGrid").addEventListener("click", async e => {
+    const bopen = e.target.closest("[data-bopen]");
+    const bscan = e.target.closest("[data-bscan]");
+    const blink = e.target.closest("[data-blink]");
+    if (bscan) { startBatchSession(true); return; }
+    if (blink) { batch.history = []; openLinkQueue(blink.dataset.blink); return; }
+    if (bopen) { openBundle(bopen.dataset.bopen); return; }
     const openEl = e.target.closest("[data-open]");
     const linkEl = e.target.closest("[data-link]");
     const pdfEl = e.target.closest("[data-pdf]");
@@ -4990,8 +5434,8 @@ main {
   $id("btnAddPages").onclick = () => $id("addGalleryInput").click();
   $id("btnScanAdd").onclick = () => openCamera(current());
   $id("btnExportPdf").onclick = () => { const t = smartPagesForCurrent(); if (t) exportPdf(t.d, t.pages); };
-  $id("btnPrintDoc").onclick = smartPrint;
-  $id("destPrint").onclick = smartPrint;
+  $id("btnPrintDoc").onclick = () => smartPrint();
+  $id("destPrint").onclick = () => smartPrint();
   $id("destArchive").onclick = () => { if (!current()) return; openArchive(false); };
   $id("btnPdfOptions").onclick = () => {
     $id("pdfPageSize").value = pdfPrefs.pageSize;
@@ -5311,7 +5755,8 @@ main {
     await cleanupOrphanBlobs(oldCand);
     editDraft = null; editIdx = null;
     $id("editOverlay").classList.remove("show");
-    renderPages();
+    if ($id("bundleOverlay").classList.contains("show")) renderBundle();
+    else renderPages();
     flushDeferredRemoteDeletes();
     toast("حُفظت تعديلات الصفحة ✓");
   };
@@ -5426,6 +5871,17 @@ main {
     closeBatchOverlay();
     openCamera(null);
   };
+  $id("batchViewBundle").onclick = () => {
+    batch.active = false;
+    batch.expecting = false;
+    batch.pendingRetakeDeleteId = null;
+    batch.returnStartedAt = 0;
+    clearTimeout(batch.returnTimer); batch.returnTimer = null;
+    window.__batchBusy = false;
+    persistBatchSession();
+    closeBatchOverlay();
+    openBundle(localTodayYMD());
+  };
   $id("batchFinish").onclick = () => {
     batch.active = false;
     batch.expecting = false;
@@ -5434,10 +5890,10 @@ main {
     clearTimeout(batch.returnTimer); batch.returnTimer = null;
     window.__batchBusy = false;
     persistBatchSession();
-    const hasUnlinked = unlinkedDocs(docs).length > 0;
+    const hasUnlinked = unlinkedDocs(scopedDocsList(docs)).length > 0;
     batch.ids = [];
     scheduleSync(500);
-    if (hasUnlinked) openLinkQueue();
+    if (hasUnlinked) openLinkQueue(batch.scopeDate);
     else { closeBatchOverlay(); toast("لا توجد فواتير قيد الربط"); }
   };
   let batchSearchTimer = null;
@@ -5476,11 +5932,12 @@ main {
     await deleteDocFully(doc);
     renderBatchLink();
   };
-  $id("batchComplete").onclick = openLinkQueue;
+  $id("batchComplete").onclick = () => openLinkQueue(batch.scopeDate);
   $id("batchBack").onclick = closeBatchOverlay;
   $id("batchArchiveAll").onclick = async () => {
     if (batch.archiving || archiveBusy) return;
-    const list = linkedDocs(docs).slice().sort((a, b) => (a.created || a.updated || 0) - (b.created || b.updated || 0));
+    const pool = scopedDocsList(docs);
+    const list = linkedDocs(pool).slice().sort((a, b) => (a.created || a.updated || 0) - (b.created || b.updated || 0));
     if (!list.length) return;
     batch.archiving = true;
     $id("batchArchiveAll").disabled = true;
@@ -5494,7 +5951,7 @@ main {
     } finally { batch.archiving = false; }
     refreshHome();
     toast(`تمت أرشفة ${res.ok} من ${list.length}${res.kept ? ` (احتُفظ بـ${res.kept})` : ""}${res.failed.length ? `، فشل: ${res.failed.join("، ")}` : " ✓"}`, res.failed.length > 0);
-    if (!res.failed.length && !linkedDocs(docs).length) {
+    if (!res.failed.length && !linkedDocs(scopedDocsList(docs)).length) {
       showBatchStep("Done", "تمت الأرشفة", "");
       $id("batchDoneMsg").textContent = `تمت أرشفة ${res.ok} ${res.ok === 1 ? "فاتورة" : "فواتير"} ✓`;
     } else {
@@ -5502,7 +5959,7 @@ main {
       if (res.failed.length) $id("batchProgress").textContent = `فشل أرشفة: ${res.failed.join("، ")}`;
     }
   };
-  $id("batchScanMore").onclick = startBatchSession;
+  $id("batchScanMore").onclick = () => startBatchSession(true);
   $id("batchHomeBtn").onclick = () => { closeBatchOverlay(); showLibrary(); };
   $id("batchClose").onclick = () => {
     if (batch.archiving || archiveBusy) { toast("انتظر انتهاء الأرشفة أولًا", true); return; }
@@ -5513,8 +5970,49 @@ main {
     closeBatchOverlay();
   };
 
+  // Bundle viewer wiring
+  $id("bundleClose").onclick = closeBundle;
+  $id("bundleOverlay").addEventListener("click", e => { if (e.target.id === "bundleOverlay") closeBundle(); });
+  $id("bundleModeSeq").onclick = () => { bundle.mode = "seq"; renderBundle(); };
+  $id("bundleModeGrid").onclick = () => { bundle.mode = "grid"; renderBundle(); };
+  $id("bundleScanMore").onclick = () => { closeBundle(); startBatchSession(true); };
+  $id("bundleLinkArchive").onclick = () => { const dt = bundle.date; closeBundle(); batch.history = []; openLinkQueue(dt); };
+  $id("bundlePrev").onclick = () => bundleStep(-1);
+  $id("bundleNext").onclick = () => bundleStep(1);
+  $id("bundleStage").addEventListener("pointerdown", e => { bundle.swipeX = e.clientX; });
+  $id("bundleStage").addEventListener("pointerup", e => {
+    if (bundle.swipeX == null) return;
+    const dx = e.clientX - bundle.swipeX;
+    bundle.swipeX = null;
+    if (Math.abs(dx) >= 45) bundleStep(dx > 0 ? 1 : -1); // RTL swipe: right -> next, left -> prev
+  });
+  $id("bundleActLink").onclick = () => {
+    const list = bundleDocsForDate(bundle.date), d = list[bundle.idx];
+    if (d) { currentId = d.id; openArchive(false); }
+  };
+  $id("bundleActEdit").onclick = () => {
+    const list = bundleDocsForDate(bundle.date), d = list[bundle.idx];
+    if (d && d.pages && d.pages[0]) { currentId = d.id; openPageEditor(0); }
+  };
+  $id("bundleActPdf").onclick = () => {
+    const list = bundleDocsForDate(bundle.date), d = list[bundle.idx];
+    if (d) exportPdf(d);
+  };
+  $id("bundleActPrint").onclick = () => {
+    const list = bundleDocsForDate(bundle.date), d = list[bundle.idx];
+    if (d) smartPrint(d, d.pages);
+  };
+  $id("bundleActDel").onclick = async () => {
+    const list = bundleDocsForDate(bundle.date), d = list[bundle.idx];
+    if (!d) return;
+    if (!await ask("حذف الفاتورة", `سيُحذف «${d.name}» من الحزمة.`)) return;
+    await deleteDocFully(d);
+    toast("حُذفت الفاتورة");
+    renderBundle();
+  };
+
   // Drag & drop + Paste support
-  const anyModalOpen = () => Boolean(document.querySelector(".overlay.show, #invOverlay.show, #batchOverlay.show"));
+  const anyModalOpen = () => Boolean(document.querySelector(".overlay.show, #invOverlay.show, #batchOverlay.show, #bundleOverlay.show"));
   let dragCount = 0;
   window.addEventListener("dragenter", e => {
     if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); dragCount++; $id("dropOverlay").classList.add("show"); }
@@ -5540,9 +6038,10 @@ main {
         ["#askOverlay", () => closeAsk(false)],
         ["#zoomOverlay", () => $id("zoomOverlay").classList.remove("show")],
         ["#pdfOptOverlay", () => $id("pdfOptOverlay").classList.remove("show")],
-        ["#batchOverlay", () => { if (!batch.archiving && !archiveBusy) $id("batchClose").click(); }],
         ["#invOverlay", closeArchive],
-        ["#editOverlay", () => { if (perspMode) $id("btnCancelPersp").click(); else closeEditEditorCancel(false); }]
+        ["#editOverlay", () => { if (perspMode) $id("btnCancelPersp").click(); else closeEditEditorCancel(false); }],
+        ["#batchOverlay", () => { if (!batch.archiving && !archiveBusy) $id("batchClose").click(); }],
+        ["#bundleOverlay", closeBundle]
       ];
       for (const [sel, fn] of order) {
         const el = $(sel);
@@ -5553,6 +6052,9 @@ main {
     if ($id("zoomOverlay").classList.contains("show")) {
       if (e.key === "ArrowRight") { e.preventDefault(); showZoomPage(zoomIdx - 1); }
       if (e.key === "ArrowLeft") { e.preventDefault(); showZoomPage(zoomIdx + 1); }
+    } else if ($id("bundleOverlay").classList.contains("show") && bundle.mode === "seq" && !["INPUT", "TEXTAREA", "SELECT"].includes((e.target && e.target.tagName) || "")) {
+      if (e.key === "ArrowRight") { e.preventDefault(); bundleStep(-1); }
+      if (e.key === "ArrowLeft") { e.preventDefault(); bundleStep(1); }
     }
   });
 
@@ -5622,6 +6124,8 @@ main {
   }
 
   // Export pure helpers for automated verification (non-sensitive)
+  window.__docGroupDate = docGroupDate;
+  window.__groupDocsByDate = groupDocsByDate;
   window.__parseInvoiceDate = parseInvoiceDate;
   window.__parseInvoices = parseInvoices;
   window.__invCompare = invCompare;
