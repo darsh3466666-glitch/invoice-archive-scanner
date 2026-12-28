@@ -1328,6 +1328,7 @@ main {
 @media (max-width: 560px) { .form-grid { grid-template-columns: 1fr; } }
 
 /* ---------- Page Editor ---------- */
+.edit-head-title { display: flex; align-items: center; gap: 10px; }
 .edit-quickbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .editwrap { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; align-items: start; }
 .editprev-wrap { display: flex; flex-direction: column; gap: 10px; min-height: 0; min-width: 0; }
@@ -1763,7 +1764,12 @@ main {
 <div class="overlay" id="editOverlay" role="dialog" aria-modal="true" aria-labelledby="editTitle">
   <div class="modal wide">
     <div class="modal-head">
-      <h3 id="editTitle">تعديل الصفحة</h3>
+      <div class="edit-head-title">
+        <button class="small icon-only" id="editClose" type="button" title="إغلاق" aria-label="إغلاق">
+          <svg class="ic-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+        <h3 id="editTitle">تعديل الصفحة</h3>
+      </div>
       <div class="edit-quickbar">
         <button class="small" id="btnCompareOrig" type="button">مقارنة بالأصل</button>
         <button class="small" id="btnResetAll" type="button">إعادة ضبط</button>
@@ -5738,6 +5744,7 @@ main {
     if ($id("editOverlay").classList.contains("show")) { positionCropOverlay(); positionPerspOverlay(); }
   });
 
+  $id("editClose").onclick = () => closeEditEditorCancel(false);
   $id("editCancel").onclick = () => closeEditEditorCancel(false);
   $id("editSave").onclick = async () => {
     if (perspMode) { toast("طبّق التسوية أولًا أو ألغِ المنظور", true); return; }
