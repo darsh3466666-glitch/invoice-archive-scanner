@@ -5746,6 +5746,12 @@ main {
 
   $id("editClose").onclick = () => closeEditEditorCancel(false);
   $id("editCancel").onclick = () => closeEditEditorCancel(false);
+  let editBackdropDown = false;
+  $id("editOverlay").addEventListener("pointerdown", e => { editBackdropDown = (e.target === $id("editOverlay")); });
+  $id("editOverlay").addEventListener("click", e => {
+    if (e.target === $id("editOverlay") && editBackdropDown) closeEditEditorCancel(false);
+    editBackdropDown = false;
+  });
   $id("editSave").onclick = async () => {
     if (perspMode) { toast("طبّق التسوية أولًا أو ألغِ المنظور", true); return; }
     const d = current(); if (!d || editIdx === null || !editDraft) return;
