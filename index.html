@@ -5877,11 +5877,167 @@ if ($("#btnEnhanceAll")) {
     };
   }
 
+  // Upgraded color-aware CamScanner border/quad detector:
+  // Handles dark desk, brown dirt/ground, light beige desk, AND spiral bindings
+  // WITHOUT relying on brightness alone or ever clipping bottom text lines.
+  function detectPaperQuadFromRGB(w, h, rgb, stride) {
+    stride = stride || 4;
+    const n = w * h;
+    if (n < 1600 || w < 48 || h < 48) return null;
+    const luma = new Float32Array(n);
+    const chroma = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const j = i * stride;
+      const r = rgb[j], g = rgb[j + 1], b = rgb[j + 2];
+      luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+      chroma[i] = Math.max(r, g, b) - Math.min(r, g, b);
+    }
+    const med = arr => {
+      if (!arr.length) return 0;
+      const s = arr.slice().sort((a, b) => a - b);
+      return s[s.length >> 1];
+    };
+    const cR = [], cG = [], cB = [], cL = [], cC = [];
+    for (let y = Math.floor(h * 0.25); y < Math.floor(h * 0.75); y += 3) {
+      for (let x = Math.floor(w * 0.25); x < Math.floor(w * 0.75); x += 3) {
+        const i = y * w + x, j = i * stride;
+        if (luma[i] > 105) {
+          cR.push(rgb[j]); cG.push(rgb[j + 1]); cB.push(rgb[j + 2]);
+          cL.push(luma[i]); cC.push(chroma[i]);
+        }
+      }
+    }
+    if (cL.length < 40) return null;
+    cL.sort((a, b) => a - b); cR.sort((a, b) => a - b); cG.sort((a, b) => a - b); cB.sort((a, b) => a - b); cC.sort((a, b) => a - b);
+    const pIdx = Math.min(cL.length - 1, Math.floor(cL.length * 0.72));
+    const pR = cR[pIdx], pG = cG[pIdx], pB = cB[pIdx], pL = cL[pIdx], pC = cC[Math.floor(cC.length * 0.5)];
+    if (pL < 130) return null;
+
+    const isPaper = i => {
+      const j = i * stride;
+      const dr = rgb[j] - pR, dg = rgb[j + 1] - pG, db = rgb[j + 2] - pB;
+      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
+      return dist <= 46 && (pL - luma[i]) <= 44 && (chroma[i] - pC) <= 24;
+    };
+    const rgbDist = (i, r0, g0, b0) => {
+      const j = i * stride;
+      const dr = rgb[j] - r0, dg = rgb[j + 1] - g0, db = rgb[j + 2] - b0;
+      return Math.sqrt(dr * dr + dg * dg + db * db);
+    };
+    const fitLineRobust = samples => {
+      if (samples.length < 6) return null;
+      const fit = pts => {
+        let sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (const [x, y] of pts) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
+        const den = pts.length * sxx - sx * sx;
+        if (Math.abs(den) < 1e-6) return { a: sy / pts.length, b: 0 };
+        const b = (pts.length * sxy - sx * sy) / den;
+        return { a: (sy - b * sx) / pts.length, b };
+      };
+      let ln = fit(samples);
+      const eMed = Math.max(1.5, med(samples.map(([x, y]) => Math.abs(y - (ln.a + ln.b * x)))));
+      const inliers = samples.filter(([x, y]) => Math.abs(y - (ln.a + ln.b * x)) <= eMed * 2.5 + 2.5);
+      if (inliers.length >= 6) ln = fit(inliers);
+      if (Math.abs(ln.b) > 0.42) return null;
+      return { a: ln.a, b: ln.b, inliers: inliers.length };
+    };
+
+    const scanBorder = (isHoriz, fromStart) => {
+      const outerLen = isHoriz ? w : h;
+      const innerLen = isHoriz ? h : w;
+      const maxScan = Math.floor(innerLen * 0.25);
+      const pts = [], outDiffs = [], stripNonPaper = [];
+      let nonZero = 0;
+      const numSamples = 19;
+      for (let s = 0; s < numSamples; s++) {
+        const u = Math.round(outerLen * (0.06 + 0.88 * s / (numSamples - 1)));
+        let found = 0, paperRun = 0;
+        for (let d = 0; d < maxScan; d++) {
+          const v = fromStart ? d : (innerLen - 1 - d);
+          const x = isHoriz ? u : v;
+          const y = isHoriz ? v : u;
+          if (isPaper(y * w + x)) {
+            if (++paperRun >= 6) { found = Math.max(0, d - 5); break; }
+          } else {
+            paperRun = 0;
+          }
+        }
+        if (found >= 2) {
+          nonZero++;
+          const vOut = fromStart ? Math.max(0, found - 2) : Math.min(innerLen - 1, innerLen - 1 - found + 2);
+          const vIn = fromStart ? Math.min(innerLen - 1, found + 4) : Math.max(0, innerLen - 1 - found - 4);
+          const iOut = isHoriz ? vOut * w + u : u * w + vOut;
+          const iIn = isHoriz ? vIn * w + u : u * w + vIn;
+          const jIn = iIn * stride;
+          outDiffs.push(rgbDist(iOut, rgb[jIn], rgb[jIn + 1], rgb[jIn + 2]));
+          let np = 0;
+          for (let d = 0; d < found; d++) {
+            const v = fromStart ? d : (innerLen - 1 - d);
+            const idx = isHoriz ? v * w + u : u * w + v;
+            if (!isPaper(idx)) np++;
+          }
+          stripNonPaper.push(np / found);
+        }
+        pts.push([u, fromStart ? found : (innerLen - 1 - found)]);
+      }
+      if (nonZero < 7) return { active: false, a: fromStart ? 0 : innerLen - 1, b: 0 };
+      const medDiff = med(outDiffs);
+      const medNp = med(stripNonPaper);
+      if (medDiff < 30 || medNp < 0.78) return { active: false, a: fromStart ? 0 : innerLen - 1, b: 0 };
+      const ln = fitLineRobust(pts);
+      if (!ln || ln.inliers < 8) return { active: false, a: fromStart ? 0 : innerLen - 1, b: 0 };
+      return { active: true, a: ln.a, b: ln.b, inliers: ln.inliers, medDiff: Math.round(medDiff) };
+    };
+
+    const topE = scanBorder(true, true);
+    const botE = scanBorder(true, false);
+    const leftE = scanBorder(false, true);
+    const rightE = scanBorder(false, false);
+
+    const activeCount = [topE.active, botE.active, leftE.active, rightE.active].filter(Boolean).length;
+    if (!activeCount) return null;
+
+    const inter = (horiz, vert) => {
+      const den = 1 - horiz.b * vert.b;
+      if (Math.abs(den) < 1e-4) return { x: vert.a, y: horiz.a };
+      const x = (vert.a + vert.b * horiz.a) / den;
+      return { x, y: horiz.a + horiz.b * x };
+    };
+    const T = topE.active ? topE : { a: 0, b: 0 };
+    const B = botE.active ? botE : { a: h - 1, b: 0 };
+    const L = leftE.active ? leftE : { a: 0, b: 0 };
+    const R = rightE.active ? rightE : { a: w - 1, b: 0 };
+
+    const pts = [inter(T, L), inter(T, R), inter(B, R), inter(B, L)].map(p => ({
+      x: Math.max(0, Math.min(1, p.x / (w - 1))),
+      y: Math.max(0, Math.min(1, p.y / (h - 1)))
+    }));
+    const trimIn = (v, dir) => Math.max(0, Math.min(1, v + dir * 0.006));
+    if (topE.active) { pts[0].y = trimIn(pts[0].y, 1); pts[1].y = trimIn(pts[1].y, 1); }
+    if (botE.active) { pts[2].y = trimIn(pts[2].y, -1); pts[3].y = trimIn(pts[3].y, -1); }
+    if (leftE.active) { pts[0].x = trimIn(pts[0].x, 1); pts[3].x = trimIn(pts[3].x, 1); }
+    if (rightE.active) { pts[1].x = trimIn(pts[1].x, -1); pts[2].x = trimIn(pts[2].x, -1); }
+
+    const area = Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % 4]; return a + p.x * q.y - q.x * p.y; }, 0)) / 2;
+    if (area < 0.35 || area > 0.992) return null;
+    const maxInset = Math.max(pts[0].x, 1 - pts[1].x, pts[0].y, 1 - pts[2].y, pts[3].x, 1 - pts[2].x, pts[1].y, 1 - pts[3].y);
+    const skewTop = Math.abs(Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI);
+    const skewBot = Math.abs(Math.atan2(pts[2].y - pts[3].y, pts[2].x - pts[3].x) * 180 / Math.PI);
+    const skewDeg = Math.max(skewTop, skewBot);
+    return {
+      pts, area: Math.round(area * 1000) / 1000, skewDeg: Math.round(skewDeg * 100) / 100,
+      maxInset: Math.round(maxInset * 1000) / 1000, bgConfirmedSides: activeCount,
+      needsWarp: area < 0.985 || maxInset >= 0.015 || skewDeg >= 1.2
+    };
+  }
+
   async function detectDocumentQuad(page, useOrig) {
-    const cv = await processPage(page, 340, { ignoreCrop: true, forceOriginal: true, useOrigSrc: Boolean(useOrig) });
+    const cv = await processPage(page, 360, { ignoreCrop: true, forceOriginal: true, useOrigSrc: Boolean(useOrig) });
     try {
       const w = cv.width, h = cv.height;
       const data = cv.getContext("2d").getImageData(0, 0, w, h).data;
+      const q = detectPaperQuadFromRGB(w, h, data, 4);
+      if (q) return q;
       const luma = new Float32Array(w * h);
       for (let i = 0; i < w * h; i++) luma[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
       return detectDocumentQuadFromLuma(w, h, luma);
@@ -9266,30 +9422,21 @@ function handleToolAction(tool) {
   // Stage 2 CamScanner-style auto-deskew: detects dominant tilt of ruled lines / text baselines
   // even when paper fills the frame or sits on a light background with no dark desk border.
   function detectDeskewAngleFromLuma(w, h, luma) {
-    if (!luma || w < 48 || h < 48) return null;
-    const x0 = Math.round(w * 0.06), x1 = Math.round(w * 0.94);
-    const y0 = Math.round(h * 0.06), y1 = Math.round(h * 0.94);
-    const pts = [];
-    const grads = [];
-    for (let y = y0; y < y1; y += 2) {
+    if (!luma || w < 60 || h < 60) return null;
+    const x0 = Math.round(w * 0.10), x1 = Math.round(w * 0.86);
+    const y0 = Math.round(h * 0.10), y1 = Math.round(h * 0.88);
+    const xs = [], ys = [], gs = [];
+    for (let y = y0; y < y1; y += 1) {
       const row = y * w;
       for (let x = x0; x < x1; x += 2) {
         const g = Math.abs(luma[row + w + x] - luma[row - w + x]);
-        if (g >= 22) {
-          pts.push(x - w * 0.5, y - h * 0.5, g);
-          grads.push(g);
-        }
+        if (g >= 8) { xs.push(x - w * 0.5); ys.push(y - h * 0.5); gs.push(g); }
       }
     }
-    if (grads.length < 180) return null;
-    grads.sort((a, b) => a - b);
-    const minG = Math.max(24, grads[Math.floor(grads.length * 0.55)]);
-    const xs = [], ys = [], gs = [];
-    const step = Math.max(1, Math.floor((pts.length / 3) / 4500));
-    for (let i = 0; i < pts.length; i += 3 * step) {
-      if (pts[i + 2] >= minG) { xs.push(pts[i]); ys.push(pts[i + 1]); gs.push(pts[i + 2]); }
-    }
-    if (xs.length < 120) return null;
+    if (xs.length < 150) return null;
+    const step = Math.max(1, Math.floor(xs.length / 6000));
+    const sx = [], sy = [], sg = [];
+    for (let i = 0; i < xs.length; i += step) { sx.push(xs[i]); sy.push(ys[i]); sg.push(gs[i]); }
     const bins = Math.ceil(Math.hypot(w, h)) + 4;
     const mid = bins >> 1;
     const hist = new Float32Array(bins);
@@ -9297,9 +9444,9 @@ function handleToolAction(tool) {
       hist.fill(0);
       const rad = deg * Math.PI / 180;
       const s = Math.sin(rad), c = Math.cos(rad);
-      for (let i = 0; i < xs.length; i++) {
-        const ry = Math.round(-xs[i] * s + ys[i] * c) + mid;
-        if (ry >= 0 && ry < bins) hist[ry] += gs[i];
+      for (let i = 0; i < sx.length; i++) {
+        const ry = Math.round(-sx[i] * s + sy[i] * c) + mid;
+        if (ry >= 0 && ry < bins) hist[ry] += sg[i];
       }
       let varSum = 0;
       for (let i = 0; i < bins; i++) { const v = hist[i]; varSum += v * v; }
@@ -9308,11 +9455,10 @@ function handleToolAction(tool) {
     const zeroScore = scoreAngle(0);
     if (zeroScore <= 0) return null;
     let bestAngle = 0, bestScore = zeroScore;
-    for (let deg = -18; deg <= 18; deg += 1) {
+    for (let deg = -16; deg <= 16; deg += 1) {
       const sc = scoreAngle(deg);
       if (sc > bestScore) { bestScore = sc; bestAngle = deg; }
     }
-    // Fine refinement ±1° in 0.25° steps
     let fineAngle = bestAngle, fineScore = bestScore;
     for (let deg = bestAngle - 1; deg <= bestAngle + 1; deg += 0.25) {
       const sc = scoreAngle(deg);
@@ -9320,8 +9466,8 @@ function handleToolAction(tool) {
     }
     const conf = fineScore / zeroScore;
     const absA = Math.abs(fineAngle);
-    const needsDeskew = absA >= 0.8 && absA <= 18 && conf >= 1.18;
-    return { angle: Math.round(fineAngle * 100) / 100, conf: Math.round(conf * 100) / 100, needsDeskew };
+    const needsDeskew = absA >= 0.75 && absA <= 16 && conf >= 1.045;
+    return { angle: Math.round(fineAngle * 100) / 100, conf: Math.round(conf * 1000) / 1000, needsDeskew };
   }
 
   async function detectDeskewAngle(page) {
@@ -10098,7 +10244,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261228-v14';
+  const APP_VERSION = '20261228-v15';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
