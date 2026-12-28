@@ -2,7 +2,7 @@
 // index.html: network-first حتى تصل التحديثات فورًا، مع fallback للكاش عند غياب النت.
 // الأصول الثابتة: cache-first مع تخزين الاستجابات الصالحة فقط (HTTP 2xx, basic).
 // طلبات الجسر (POST) والطلبات الخارجية (cross-origin) لا تُعترض أبدًا.
-const CACHE = 'invoice-archive-v12-20261228-toolbar';
+const CACHE = 'invoice-archive-v13-20261228-autoupdate';
 const CORE = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 function isCacheable(res) {
@@ -76,12 +76,13 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
   if (url.origin !== self.location.origin) return; // مصادر خارجية: بلا اعتراض
+  if (url.pathname.endsWith('/version.json') || url.pathname === '/version.json') return; // فحص التحديثات يتجاوز الكاش دائمًا
 
   const isRoot = isAppRootPath(url.pathname);
   const isPage = req.mode === 'navigate' || isRoot;
   if (isPage) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then(res => {
           if (isRoot) saveToCache(event, './index.html', res);
           return res;

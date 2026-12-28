@@ -2,6 +2,9 @@
 <html lang="ar" dir="rtl" data-theme="light">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <link rel="manifest" href="manifest.webmanifest">
@@ -9976,8 +9979,55 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  if('serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1')){
-    window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js').catch(()=>{});});
+  const APP_VERSION = '20261228-v13';
+  const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
+  if('serviceWorker' in navigator&&IS_WEB){
+    window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
+  }
+  // فحص تلقائي لملف version.json (نفس منطق تقرير المبيعات): يمنع بقاء أي جهاز على كاش قديم
+  if(IS_WEB){
+    const basePath=location.pathname.includes('/invoice-archive-scanner')?'/invoice-archive-scanner/':'./';
+    let checkingVer=false;
+    const isBusyForUpdate=()=>Boolean(window.__batchBusy||window.__importing||window.__archiveBusy||window.__syncBusy);
+    async function checkForNewBuild(){
+      if(checkingVer||document.visibilityState==='hidden')return;
+      checkingVer=true;
+      try{
+        const res=await fetch(basePath+'version.json?t='+Date.now(),{cache:'no-store'});
+        if(!res.ok)return;
+        const data=await res.json();
+        const remoteVer=String((data&&data.version)||'').trim();
+        if(!remoteVer||remoteVer===APP_VERSION)return;
+        const guardKey='__scanner_auto_updated_to__';
+        try{
+          const prev=sessionStorage.getItem(guardKey)||'';
+          const parts=prev.split('|');
+          if(parts[0]===remoteVer&&Date.now()-Number(parts[1]||0)<20000)return;
+          sessionStorage.setItem(guardKey,remoteVer+'|'+Date.now());
+        }catch(e){}
+        // انتظر إن كان هناك تصوير أو استيراد أو مزامنة أو أرشفة جارية
+        for(let w=0;isBusyForUpdate()&&w<30;w++)await new Promise(r=>setTimeout(r,1000));
+        if(isBusyForUpdate())return;
+        if('caches' in window){
+          try{const keys=await window.caches.keys();await Promise.all(keys.map(k=>window.caches.delete(k)));}catch(e){}
+        }
+        if('serviceWorker' in navigator){
+          try{const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.update().catch(()=>{})));}catch(e){}
+        }
+        if(typeof toast==='function')toast('تم توفر تحديث جديد — جارٍ التحديث تلقائيًا…');
+        setTimeout(()=>{
+          const nextUrl=new URL(location.href);
+          nextUrl.searchParams.set('_v',remoteVer);
+          location.replace(nextUrl.toString());
+        },400);
+      }catch(e){}
+      finally{checkingVer=false;}
+    }
+    window.__checkForNewBuild=checkForNewBuild;
+    window.addEventListener('load',()=>{setTimeout(checkForNewBuild,1500);});
+    document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkForNewBuild();});
+    window.addEventListener('focus',checkForNewBuild);
+    setInterval(()=>{if(document.visibilityState==='visible')checkForNewBuild();},120000);
   }
 })();
 </script>
