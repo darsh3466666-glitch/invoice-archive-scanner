@@ -2,7 +2,7 @@
 // index.html: network-first حتى تصل التحديثات فورًا، مع fallback للكاش عند غياب النت.
 // الأصول الثابتة: cache-first مع تخزين الاستجابات الصالحة فقط (HTTP 2xx, basic).
 // طلبات الجسر (POST) والطلبات الخارجية (cross-origin) لا تُعترض أبدًا.
-const CACHE = 'invoice-archive-v10-20261228-hotfix';
+const CACHE = 'invoice-archive-v11-20261228-sync';
 const CORE = ['./index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 
 function isCacheable(res) {

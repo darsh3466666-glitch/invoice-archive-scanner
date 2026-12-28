@@ -9874,25 +9874,40 @@ function handleToolAction(tool) {
       const local=docs.map(d=>({id:d.id,updated:d.updated||0,archived:!!d.archived,
         invoiceArchived:!!(d.invoice&&archNos.has(String(d.invoice.no)))}));
       const plan=planSync(local,remote,syncMap);
+      let failed=0, okOps=0, lastErr='';
+      const failOne=(e)=>{ failed++; const m=cleanBridgeError(e&&e.message); if(m)lastErr=m; };
       for(const id of plan.deleteRemote){
-        await callBridgeSync({action:'deletePending',id});
-        if(!docs.some(d=>d.id===id)){delete syncMap[id];}
-        changed=true;
+        try{
+          await callBridgeSync({action:'deletePending',id});
+          if(!docs.some(d=>d.id===id)){delete syncMap[id];}
+          changed=true; okOps++;
+        }catch(e){ failOne(e); }
       }
-      for(const id of plan.deleteLocal){ await removeLocalDoc(id); changed=true; }
-      for(const id of plan.download.concat(plan.update)){
-        const r=remote.find(x=>x.id===id);
-        const j=await callBridgeSync({action:'getPending',id});
-        await applyRemoteDoc(j.data,r?r.updated:0);
-        changed=true;
+      for(const id of plan.deleteLocal){
+        try{ await removeLocalDoc(id); changed=true; okOps++; }
+        catch(e){ failOne(e); }
       }
       for(const id of plan.upload){
         const d=docs.find(x=>x.id===id);
         if(!d||d.archived)continue;
-        const snapshotUpdated=d.updated||Date.now();
-        const data=JSON.stringify(await serializeDoc(d));
-        await callBridgeSync({action:'putPending',id,updated:snapshotUpdated,name:d.name||'',data});
-        syncMap[id]=snapshotUpdated; changed=true;
+        try{
+          const snapshotUpdated=d.updated||Date.now();
+          const data=JSON.stringify(await serializeDoc(d));
+          await callBridgeSync({action:'putPending',id,updated:snapshotUpdated,name:d.name||'',data});
+          syncMap[id]=snapshotUpdated; changed=true; okOps++;
+        }catch(e){ failOne(e); }
+      }
+      const dlList=plan.download.concat(plan.update).sort((a,b)=>{
+        const ra=remote.find(x=>x.id===a), rb=remote.find(x=>x.id===b);
+        return (Number(ra&&ra.size)||0)-(Number(rb&&rb.size)||0);
+      });
+      for(const id of dlList){
+        try{
+          const r=remote.find(x=>x.id===id);
+          const j=await callBridgeSync({action:'getPending',id});
+          await applyRemoteDoc(j.data,r?r.updated:0);
+          changed=true; okOps++;
+        }catch(e){ failOne(e); }
       }
       for(const id of plan.markSynced){
         const d=docs.find(x=>x.id===id); if(d)syncMap[id]=d.updated;
@@ -9905,7 +9920,11 @@ function handleToolAction(tool) {
         if(currentId&&typeof renderPages==='function')renderPages();
         if(typeof updateNavCounters==='function')updateNavCounters();
       }
-      setSyncStatus('تمت المزامنة');
+      if(failed>0){
+        setSyncStatus('تمت مزامنة '+okOps+' · فشل '+failed+(lastErr?' ('+lastErr+')':''));
+      }else{
+        setSyncStatus('تمت المزامنة');
+      }
     }catch(e){
       const msg=cleanBridgeError(e&&e.message);
       setSyncStatus((!msg||msg==='no-bridge')?'بانتظار الاتصال':'تعذّرت المزامنة: '+msg);
