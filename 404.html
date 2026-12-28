@@ -3886,6 +3886,125 @@ function applyAdaptiveBW(ctx, w, h, contrastAdj) {
 }
 
 const zeroCanvas = cv => { if (cv) { try { cv.width = 0; cv.height = 0; } catch (e) {} } };
+  const MAGIC_LUT_NEUTRAL = new Float32Array(256);
+  const MAGIC_LUT_COLOR = new Float32Array(256);
+  const BW_LUT = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const v = (i / 255) * 1.35;
+    MAGIC_LUT_NEUTRAL[i] = v >= 0.90 ? 1 : (v <= 0.11 ? 0 : Math.pow((v - 0.11) / (0.90 - 0.11), 1.44));
+    MAGIC_LUT_COLOR[i] = v >= 1.02 ? 1 : (v <= 0.10 ? 0 : Math.pow((v - 0.10) / (1.02 - 0.10), 1.26));
+    BW_LUT[i] = v >= 0.89 ? 255 : (v <= 0.16 ? 0 : Math.pow((v - 0.16) / (0.89 - 0.16), 1.48) * 255);
+  }
+  const lutSample = (lut, v) => lut[Math.min(255, Math.max(0, Math.round(v * (255 / 1.35))))];
+
+  function estimateLocalPaperBg(rgba, w, h) {
+    const cell = Math.max(8, Math.round(Math.min(w, h) / 34));
+    const gw = Math.max(4, Math.ceil(w / cell));
+    const gh = Math.max(4, Math.ceil(h / cell));
+    const bgR = new Float32Array(gw * gh);
+    const bgG = new Float32Array(gw * gh);
+    const bgB = new Float32Array(gw * gh);
+    // O(N) 256-bin histograms per cell — zero sorting, zero GC allocations!
+    const hR = new Uint32Array(256), hG = new Uint32Array(256), hB = new Uint32Array(256);
+    const step = cell >= 24 ? 3 : (cell >= 12 ? 2 : 1);
+    const histPct = (hist, target) => {
+      let acc = 0;
+      for (let i = 0; i < 256; i++) {
+        acc += hist[i];
+        if (acc >= target) return i;
+      }
+      return 255;
+    };
+
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = gy * cell, y1 = Math.min(h, y0 + cell);
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = gx * cell, x1 = Math.min(w, x0 + cell);
+        hR.fill(0); hG.fill(0); hB.fill(0);
+        let cnt = 0;
+        for (let y = y0; y < y1; y += step) {
+          let p = (y * w + x0) * 4;
+          for (let x = x0; x < x1; x += step, p += step * 4) {
+            hR[rgba[p]]++; hG[rgba[p + 1]]++; hB[rgba[p + 2]]++;
+            cnt++;
+          }
+        }
+        const target = Math.max(1, Math.floor(cnt * 0.88));
+        const gi = gy * gw + gx;
+        bgR[gi] = cnt ? Math.max(70, histPct(hR, target)) : 200;
+        bgG[gi] = cnt ? Math.max(70, histPct(hG, target)) : 200;
+        bgB[gi] = cnt ? Math.max(70, histPct(hB, target)) : 200;
+      }
+    }
+
+    const dilateGrid = src => {
+      const out = new Float32Array(gw * gh);
+      for (let gy = 0; gy < gh; gy++) {
+        const y0 = Math.max(0, gy - 1), y1 = Math.min(gh - 1, gy + 1);
+        for (let gx = 0; gx < gw; gx++) {
+          const x0 = Math.max(0, gx - 1), x1 = Math.min(gw - 1, gx + 1);
+          let mx = 0;
+          for (let yy = y0; yy <= y1; yy++) {
+            for (let xx = x0; xx <= x1; xx++) {
+              const v = src[yy * gw + xx];
+              if (v > mx) mx = v;
+            }
+          }
+          out[gy * gw + gx] = mx;
+        }
+      }
+      return out;
+    };
+
+    const blurGrid = src => {
+      const tmp = new Float32Array(gw * gh);
+      const dst = new Float32Array(gw * gh);
+      const r = 2;
+      for (let gy = 0; gy < gh; gy++) {
+        const off = gy * gw;
+        for (let gx = 0; gx < gw; gx++) {
+          let sum = 0, cnt = 0;
+          for (let xx = Math.max(0, gx - r); xx <= Math.min(gw - 1, gx + r); xx++) { sum += src[off + xx]; cnt++; }
+          tmp[off + gx] = sum / cnt;
+        }
+      }
+      for (let gy = 0; gy < gh; gy++) {
+        for (let gx = 0; gx < gw; gx++) {
+          let sum = 0, cnt = 0;
+          for (let yy = Math.max(0, gy - r); yy <= Math.min(gh - 1, gy + r); yy++) { sum += tmp[yy * gw + gx]; cnt++; }
+          dst[gy * gw + gx] = sum / cnt;
+        }
+      }
+      return dst;
+    };
+
+    return {
+      gw, gh, cell,
+      r: blurGrid(dilateGrid(bgR)),
+      g: blurGrid(dilateGrid(bgG)),
+      b: blurGrid(dilateGrid(bgB))
+    };
+  }
+
+  function applyUnsharpMaskLight(rgba, w, h, amount) {
+    if (w < 3 || h < 3 || w * h > 6000000 || amount <= 0) return;
+    const src = new Uint8ClampedArray(rgba);
+    const thr = 6;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const center = src[i + c];
+          const avg = (src[i - 4 + c] + src[i + 4 + c] + src[i - w * 4 + c] + src[i + w * 4 + c]) * 0.25;
+          const diff = center - avg;
+          if (Math.abs(diff) < thr) continue;
+          const v = center + diff * amount;
+          rgba[i + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+        }
+      }
+    }
+  }
+
   function applyPrintReadyFilterRGBA(rgba, w, h, mode) {
     const n = w * h;
     if (n < 64 || n > 6000000) return;
