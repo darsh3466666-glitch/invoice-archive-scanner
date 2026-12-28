@@ -9263,30 +9263,149 @@ function handleToolAction(tool) {
   const curDoc=()=>docs.find(d=>d.id===currentId)||null;
   // destination bar visible only inside a document
   setInterval(()=>{const dv=$id('docView');$id('destBar').classList.toggle('show',!!(dv&&!dv.classList.contains('hidden')&&curDoc()));},400);
-  // auto-crop after import (rectangular, adjustable later in editor)
+  // Stage 2 CamScanner-style auto-deskew: detects dominant tilt of ruled lines / text baselines
+  // even when paper fills the frame or sits on a light background with no dark desk border.
+  function detectDeskewAngleFromLuma(w, h, luma) {
+    if (!luma || w < 48 || h < 48) return null;
+    const x0 = Math.round(w * 0.06), x1 = Math.round(w * 0.94);
+    const y0 = Math.round(h * 0.06), y1 = Math.round(h * 0.94);
+    const pts = [];
+    const grads = [];
+    for (let y = y0; y < y1; y += 2) {
+      const row = y * w;
+      for (let x = x0; x < x1; x += 2) {
+        const g = Math.abs(luma[row + w + x] - luma[row - w + x]);
+        if (g >= 22) {
+          pts.push(x - w * 0.5, y - h * 0.5, g);
+          grads.push(g);
+        }
+      }
+    }
+    if (grads.length < 180) return null;
+    grads.sort((a, b) => a - b);
+    const minG = Math.max(24, grads[Math.floor(grads.length * 0.55)]);
+    const xs = [], ys = [], gs = [];
+    const step = Math.max(1, Math.floor((pts.length / 3) / 4500));
+    for (let i = 0; i < pts.length; i += 3 * step) {
+      if (pts[i + 2] >= minG) { xs.push(pts[i]); ys.push(pts[i + 1]); gs.push(pts[i + 2]); }
+    }
+    if (xs.length < 120) return null;
+    const bins = Math.ceil(Math.hypot(w, h)) + 4;
+    const mid = bins >> 1;
+    const hist = new Float32Array(bins);
+    const scoreAngle = deg => {
+      hist.fill(0);
+      const rad = deg * Math.PI / 180;
+      const s = Math.sin(rad), c = Math.cos(rad);
+      for (let i = 0; i < xs.length; i++) {
+        const ry = Math.round(-xs[i] * s + ys[i] * c) + mid;
+        if (ry >= 0 && ry < bins) hist[ry] += gs[i];
+      }
+      let varSum = 0;
+      for (let i = 0; i < bins; i++) { const v = hist[i]; varSum += v * v; }
+      return varSum;
+    };
+    const zeroScore = scoreAngle(0);
+    if (zeroScore <= 0) return null;
+    let bestAngle = 0, bestScore = zeroScore;
+    for (let deg = -18; deg <= 18; deg += 1) {
+      const sc = scoreAngle(deg);
+      if (sc > bestScore) { bestScore = sc; bestAngle = deg; }
+    }
+    // Fine refinement ±1° in 0.25° steps
+    let fineAngle = bestAngle, fineScore = bestScore;
+    for (let deg = bestAngle - 1; deg <= bestAngle + 1; deg += 0.25) {
+      const sc = scoreAngle(deg);
+      if (sc > fineScore) { fineScore = sc; fineAngle = deg; }
+    }
+    const conf = fineScore / zeroScore;
+    const absA = Math.abs(fineAngle);
+    const needsDeskew = absA >= 0.8 && absA <= 18 && conf >= 1.18;
+    return { angle: Math.round(fineAngle * 100) / 100, conf: Math.round(conf * 100) / 100, needsDeskew };
+  }
+
+  async function detectDeskewAngle(page) {
+    const cv = await processPage(page, 280, { ignoreCrop: true, forceOriginal: true });
+    try {
+      const w = cv.width, h = cv.height;
+      const data = cv.getContext("2d").getImageData(0, 0, w, h).data;
+      const luma = new Float32Array(w * h);
+      for (let i = 0; i < w * h; i++) luma[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+      return detectDeskewAngleFromLuma(w, h, luma);
+    } finally { zeroCanvas(cv); }
+  }
+
+  async function deskewPage(page, angleDeg) {
+    const sc = await processPage(page, 2000, { ignoreCrop: true, forceOriginal: true });
+    let oc = null;
+    try {
+      const W = sc.width, H = sc.height;
+      const rad = -angleDeg * Math.PI / 180;
+      const ca = Math.abs(Math.cos(rad)), sa = Math.abs(Math.sin(rad));
+      let ow = Math.round(W * ca + H * sa);
+      let oh = Math.round(W * sa + H * ca);
+      const cap = Math.min(1, 2000 / Math.max(ow, oh));
+      ow = Math.max(60, Math.round(ow * cap));
+      oh = Math.max(60, Math.round(oh * cap));
+      oc = document.createElement("canvas");
+      oc.width = ow; oc.height = oh;
+      const octx = oc.getContext("2d");
+      octx.fillStyle = "#ffffff";
+      octx.fillRect(0, 0, ow, oh);
+      octx.translate(ow / 2, oh / 2);
+      octx.rotate(rad);
+      octx.scale(cap, cap);
+      octx.drawImage(sc, -W / 2, -H / 2);
+      const blob = await new Promise(r => oc.toBlob(r, "image/jpeg", 0.92));
+      if (!blob) throw new Error("تعذّر حفظ الصورة بعد تعديل الميل");
+      return await putBlob("img_" + uid(), blob);
+    } finally { zeroCanvas(sc); zeroCanvas(oc); }
+  }
+
+  // auto-crop + auto-deskew after import (CamScanner-style)
   const origImport=importFiles;
   importFiles=async function(files,targetDoc){
     const existingIds=new Set((targetDoc&&targetDoc.pages||[]).map(p=>p.id));
     const d=await origImport(files,targetDoc);
     const doc=targetDoc||d;
-    if(doc&&doc.pages&&typeof detectDocumentQuad==='function'){
-      let n=0;
+    if(doc&&doc.pages){
+      let n=0, deskewed=0;
       for(const p of doc.pages){
         if(existingIds.has(p.id))continue;
         const has=p.crop&&(p.crop.t||p.crop.b||p.crop.l||p.crop.r);
         if(has)continue;
+        let touched=false;
         try{
-          const q=await detectDocumentQuad(p);
-          if(q&&q.needsWarp&&typeof warpPagePerspective==='function'){
-            const warpedSrc=await warpPagePerspective(p,q.pts);
-            if(!p.origSrcId)p.origSrcId=p.srcId;
-            p.srcId=warpedSrc; p.rotation=0; p.crop={t:0,b:0,r:0,l:0}; p.filter='magic'; p.autoCropFailed=false;
-            if(typeof invalidatePageThumb==='function')invalidatePageThumb(p.id);
-            n++;
-          } else { p.autoCropFailed=!q; }
+          if(typeof detectDocumentQuad==='function'){
+            const q=await detectDocumentQuad(p);
+            if(q&&q.needsWarp&&typeof warpPagePerspective==='function'){
+              const warpedSrc=await warpPagePerspective(p,q.pts);
+              if(!p.origSrcId)p.origSrcId=p.srcId;
+              p.srcId=warpedSrc; p.rotation=0; p.crop={t:0,b:0,r:0,l:0}; p.filter='magic'; p.autoCropFailed=false;
+              if(typeof invalidatePageThumb==='function')invalidatePageThumb(p.id);
+              n++; touched=true;
+            } else { p.autoCropFailed=!q; }
+          }
         }catch(e){ p.autoCropFailed=true; }
+        try{
+          if(typeof detectDeskewAngle==='function'&&typeof deskewPage==='function'){
+            const sk=await detectDeskewAngle(p);
+            if(sk&&sk.needsDeskew){
+              const straightSrc=await deskewPage(p,sk.angle);
+              if(!p.origSrcId)p.origSrcId=p.srcId;
+              p.srcId=straightSrc; p.rotation=0; p.crop={t:0,b:0,r:0,l:0}; p.filter='magic';
+              if(typeof invalidatePageThumb==='function')invalidatePageThumb(p.id);
+              deskewed++; touched=true;
+            }
+          }
+        }catch(e){}
       }
-      if(n){await saveDoc(doc);if(currentId===doc.id&&typeof renderPages==='function')renderPages();if(typeof renderLibrary==='function')renderLibrary();toast('قُصّت وسُوّيت الحواف تلقائيًا ✓');}
+      if(n||deskewed){
+        await saveDoc(doc);
+        if(currentId===doc.id&&typeof renderPages==='function')renderPages();
+        if(typeof renderLibrary==='function')renderLibrary();
+        toast(deskewed?'قُصّت وسُوّيت زاوية الورقة تلقائيًا ✓':'قُصّت وسُوّيت الحواف تلقائيًا ✓');
+      }
     }
     return d;
   };
@@ -9979,7 +10098,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261228-v13';
+  const APP_VERSION = '20261228-v14';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
