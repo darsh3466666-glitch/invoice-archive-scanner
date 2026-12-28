@@ -1521,7 +1521,7 @@ main {
       <div class="edit-side">
         <div class="auto-tools">
           <button class="small" id="btnAutoEnhance" type="button">تحسين تلقائي للإضاءة</button>
-          <button class="small" id="btnAutoCrop" type="button">اكتشاف الحواف وقصّ آمن</button>
+          <button class="small" id="btnAutoCrop" type="button">قصّ وتسوية تلقائية</button>
           <button class="small" id="btnPerspective" type="button">تصحيح المنظور (4 زوايا)</button>
         </div>
 
@@ -1725,7 +1725,6 @@ main {
   const DEFAULT_BRIDGE_URL = "https://script.google.com/macros/s/AKfycbxyEYwF9BRmTHB1RcbvnDi1_MTILrKkviKxed7JFRzQPnsdBmlKXtGFgtXwGCwc1F1z/exec";
   const MAX_PROCESS_DIM = 2000;
   const MAX_PROCESS_PIXELS = 4200000;
-  const AUTO_CROP_MARGIN = 0.05; // >=5% safety margin on all sides
   const SAFE_BLOB_ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
   const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
   const SYNC_KEY = "scanner_sync_state";
@@ -2152,8 +2151,8 @@ main {
     imgCache.delete(key);
   }
 
-  async function loadPageSourceImg(page) {
-    const key = page.srcId || page.src;
+  async function loadPageSourceImg(page, forceSrcId) {
+    const key = forceSrcId || page.srcId || page.src;
     if (!key) throw new Error("صفحة بلا صورة");
     if (imgCache.has(key)) {
       const hit = imgCache.get(key);
@@ -2164,10 +2163,10 @@ main {
     if (imgCachePending.has(key)) return imgCachePending.get(key);
     const p = (async () => {
       let objUrl = null;
-      const url = page.srcId ? (() => { return null; })() : (typeof page.src === "string" && /^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(page.src) ? page.src : null);
-      let srcUrl = url;
-      if (page.srcId) {
-        const blob = await getBlob(page.srcId);
+      const useId = forceSrcId || page.srcId;
+      let srcUrl = useId ? null : (typeof page.src === "string" && /^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(page.src) ? page.src : null);
+      if (useId) {
+        const blob = await getBlob(useId);
         if (!blob) throw new Error("تعذّر العثور على الصورة محليًا");
         objUrl = URL.createObjectURL(blob);
         srcUrl = objUrl;
@@ -2416,54 +2415,200 @@ main {
     ctx.putImageData(imgData, 0, 0);
   }
 
-  // Soft illumination leveling: wide window, localBg clamped >= 150, gain clamped [0.92..1.32],
-  // 55% blend, NO hard clipping to 255 white, preserving faint thermal digits, pen notes, and stamps.
-  function applySoftIlluminationLevel(ctx, w, h, strength) {
+  /* ---------- CamScanner-Grade Print-Ready Magic Color & Clear B&W ---------- */
+  const MAGIC_LUT_NEUTRAL = new Float32Array(256);
+  const MAGIC_LUT_COLOR = new Float32Array(256);
+  const BW_LUT = new Float32Array(256);
+  for (let i = 0; i < 256; i++) {
+    const v = (i / 255) * 1.35;
+    MAGIC_LUT_NEUTRAL[i] = v >= 0.90 ? 1 : (v <= 0.11 ? 0 : Math.pow((v - 0.11) / (0.90 - 0.11), 1.44));
+    MAGIC_LUT_COLOR[i] = v >= 1.02 ? 1 : (v <= 0.10 ? 0 : Math.pow((v - 0.10) / (1.02 - 0.10), 1.26));
+    BW_LUT[i] = v >= 0.89 ? 255 : (v <= 0.16 ? 0 : Math.pow((v - 0.16) / (0.89 - 0.16), 1.48) * 255);
+  }
+  const lutSample = (lut, v) => lut[Math.min(255, Math.max(0, Math.round(v * (255 / 1.35))))];
+
+  function estimateLocalPaperBg(rgba, w, h) {
+    const cell = Math.max(8, Math.round(Math.min(w, h) / 34));
+    const gw = Math.max(4, Math.ceil(w / cell));
+    const gh = Math.max(4, Math.ceil(h / cell));
+    const bgR = new Float32Array(gw * gh);
+    const bgG = new Float32Array(gw * gh);
+    const bgB = new Float32Array(gw * gh);
+    // O(N) 256-bin histograms per cell — zero sorting, zero GC allocations!
+    const hR = new Uint32Array(256), hG = new Uint32Array(256), hB = new Uint32Array(256);
+    const step = cell >= 24 ? 3 : (cell >= 12 ? 2 : 1);
+    const histPct = (hist, target) => {
+      let acc = 0;
+      for (let i = 0; i < 256; i++) {
+        acc += hist[i];
+        if (acc >= target) return i;
+      }
+      return 255;
+    };
+
+    for (let gy = 0; gy < gh; gy++) {
+      const y0 = gy * cell, y1 = Math.min(h, y0 + cell);
+      for (let gx = 0; gx < gw; gx++) {
+        const x0 = gx * cell, x1 = Math.min(w, x0 + cell);
+        hR.fill(0); hG.fill(0); hB.fill(0);
+        let cnt = 0;
+        for (let y = y0; y < y1; y += step) {
+          let p = (y * w + x0) * 4;
+          for (let x = x0; x < x1; x += step, p += step * 4) {
+            hR[rgba[p]]++; hG[rgba[p + 1]]++; hB[rgba[p + 2]]++;
+            cnt++;
+          }
+        }
+        const target = Math.max(1, Math.floor(cnt * 0.88));
+        const gi = gy * gw + gx;
+        bgR[gi] = cnt ? Math.max(70, histPct(hR, target)) : 200;
+        bgG[gi] = cnt ? Math.max(70, histPct(hG, target)) : 200;
+        bgB[gi] = cnt ? Math.max(70, histPct(hB, target)) : 200;
+      }
+    }
+
+    const dilateGrid = src => {
+      const out = new Float32Array(gw * gh);
+      for (let gy = 0; gy < gh; gy++) {
+        const y0 = Math.max(0, gy - 1), y1 = Math.min(gh - 1, gy + 1);
+        for (let gx = 0; gx < gw; gx++) {
+          const x0 = Math.max(0, gx - 1), x1 = Math.min(gw - 1, gx + 1);
+          let mx = 0;
+          for (let yy = y0; yy <= y1; yy++) {
+            for (let xx = x0; xx <= x1; xx++) {
+              const v = src[yy * gw + xx];
+              if (v > mx) mx = v;
+            }
+          }
+          out[gy * gw + gx] = mx;
+        }
+      }
+      return out;
+    };
+
+    const blurGrid = src => {
+      const tmp = new Float32Array(gw * gh);
+      const dst = new Float32Array(gw * gh);
+      const r = 2;
+      for (let gy = 0; gy < gh; gy++) {
+        const off = gy * gw;
+        for (let gx = 0; gx < gw; gx++) {
+          let sum = 0, cnt = 0;
+          for (let xx = Math.max(0, gx - r); xx <= Math.min(gw - 1, gx + r); xx++) { sum += src[off + xx]; cnt++; }
+          tmp[off + gx] = sum / cnt;
+        }
+      }
+      for (let gy = 0; gy < gh; gy++) {
+        for (let gx = 0; gx < gw; gx++) {
+          let sum = 0, cnt = 0;
+          for (let yy = Math.max(0, gy - r); yy <= Math.min(gh - 1, gy + r); yy++) { sum += tmp[yy * gw + gx]; cnt++; }
+          dst[gy * gw + gx] = sum / cnt;
+        }
+      }
+      return dst;
+    };
+
+    return {
+      gw, gh, cell,
+      r: blurGrid(dilateGrid(bgR)),
+      g: blurGrid(dilateGrid(bgG)),
+      b: blurGrid(dilateGrid(bgB))
+    };
+  }
+
+  function applyUnsharpMaskLight(rgba, w, h, amount) {
+    if (w < 3 || h < 3 || w * h > 6000000 || amount <= 0) return;
+    const src = new Uint8ClampedArray(rgba);
+    const thr = 6;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) {
+          const center = src[i + c];
+          const avg = (src[i - 4 + c] + src[i + 4 + c] + src[i - w * 4 + c] + src[i + w * 4 + c]) * 0.25;
+          const diff = center - avg;
+          if (Math.abs(diff) < thr) continue;
+          const v = center + diff * amount;
+          rgba[i + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+        }
+      }
+    }
+  }
+
+  function applyPrintReadyFilterRGBA(rgba, w, h, mode) {
     const n = w * h;
     if (n < 64 || n > 6000000) return;
-    const imgData = ctx.getImageData(0, 0, w, h);
-    const px = imgData.data;
-    const gray = new Uint8Array(n);
-    for (let i = 0, j = 0; i < n; i++, j += 4) {
-      gray[i] = Math.round(px[j] * 0.299 + px[j + 1] * 0.587 + px[j + 2] * 0.114);
-    }
-    const stride = w + 1;
-    const sat = new Uint32Array((h + 1) * stride);
+    const bg = estimateLocalPaperBg(rgba, w, h);
+    const { gw, gh, cell } = bg;
+    const isBW = mode === "bw";
+
     for (let y = 0; y < h; y++) {
-      let rowSum = 0;
-      const yOff = y * w, sCur = (y + 1) * stride, sPrev = y * stride;
+      const gyf = clamp((y + 0.5) / cell - 0.5, 0, gh - 1);
+      const gy0 = Math.floor(gyf), gy1 = Math.min(gh - 1, gy0 + 1), fy = gyf - gy0;
+      const w0y = 1 - fy;
       for (let x = 0; x < w; x++) {
-        rowSum += gray[yOff + x];
-        sat[sCur + x + 1] = sat[sPrev + x + 1] + rowSum;
-      }
-    }
-    const r = Math.max(18, Math.round(Math.min(w, h) / 14));
-    const mix = clamp(strength == null ? 0.55 : strength, 0, 0.8);
-    const keep = 1 - mix;
-    for (let y = 0; y < h; y++) {
-      const y1 = Math.max(0, y - r), y2 = Math.min(h - 1, y + r);
-      const sY1 = y1 * stride, sY2 = (y2 + 1) * stride;
-      const hBox = y2 - y1 + 1;
-      for (let x = 0; x < w; x++) {
-        const x1 = Math.max(0, x - r), x2 = Math.min(w - 1, x + r);
-        const count = (x2 - x1 + 1) * hBox;
-        const meanBg = (sat[sY2 + x2 + 1] - sat[sY1 + x2 + 1] - sat[sY2 + x1] + sat[sY1 + x1]) / count;
-        const localBg = Math.max(150, meanBg);
-        const gain = clamp(242 / localBg, 0.92, 1.32);
-        const effGain = keep + mix * gain;
+        const gxf = clamp((x + 0.5) / cell - 0.5, 0, gw - 1);
+        const gx0 = Math.floor(gxf), gx1 = Math.min(gw - 1, gx0 + 1), fx = gxf - gx0;
+        const i00 = gy0 * gw + gx0, i10 = gy0 * gw + gx1;
+        const i01 = gy1 * gw + gx0, i11 = gy1 * gw + gx1;
+        const k00 = (1 - fx) * w0y, k10 = fx * w0y, k01 = (1 - fx) * fy, k11 = fx * fy;
+
+        const br = bg.r[i00] * k00 + bg.r[i10] * k10 + bg.r[i01] * k01 + bg.r[i11] * k11;
+        const bgc = bg.g[i00] * k00 + bg.g[i10] * k10 + bg.g[i01] * k01 + bg.g[i11] * k11;
+        const bb = bg.b[i00] * k00 + bg.b[i10] * k10 + bg.b[i01] * k01 + bg.b[i11] * k11;
+
         const p = (y * w + x) * 4;
-        const R = px[p] * effGain, G = px[p + 1] * effGain, B = px[p + 2] * effGain;
-        px[p] = R > 255 ? 255 : R;
-        px[p + 1] = G > 255 ? 255 : G;
-        px[p + 2] = B > 255 ? 255 : B;
+        const nr = clamp(rgba[p] / br, 0, 1.35);
+        const ng = clamp(rgba[p + 1] / bgc, 0, 1.35);
+        const nb = clamp(rgba[p + 2] / bb, 0, 1.35);
+        const nL = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+
+        if (isBW) {
+          const out = lutSample(BW_LUT, nL);
+          rgba[p] = rgba[p + 1] = rgba[p + 2] = out;
+          continue;
+        }
+
+        const ch = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+        const isInkColor = ch >= 0.12;
+        const lut = isInkColor ? MAGIC_LUT_COLOR : MAGIC_LUT_NEUTRAL;
+        let outR = lutSample(lut, nr);
+        let outG = lutSample(lut, ng);
+        let outB = lutSample(lut, nb);
+
+        if (!isInkColor && nL >= 0.80) {
+          const pull = clamp((nL - 0.80) / 0.11, 0, 1);
+          const s = pull * pull * (3 - 2 * pull);
+          outR = outR + (1 - outR) * s;
+          outG = outG + (1 - outG) * s;
+          outB = outB + (1 - outB) * s;
+        }
+
+        const outL = 0.299 * outR + 0.587 * outG + 0.114 * outB;
+        const sat = isInkColor ? 1.40 : 1.15;
+        outR = outL + (outR - outL) * sat;
+        outG = outL + (outG - outL) * sat;
+        outB = outL + (outB - outL) * sat;
+
+        rgba[p] = clamp(outR * 255, 0, 255);
+        rgba[p + 1] = clamp(outG * 255, 0, 255);
+        rgba[p + 2] = clamp(outB * 255, 0, 255);
       }
     }
+    applyUnsharpMaskLight(rgba, w, h, 0.25);
+  }
+
+  function applyPrintReadyFilter(ctx, w, h, mode) {
+    if (w < 8 || h < 8 || w * h > 6000000) return;
+    const imgData = ctx.getImageData(0, 0, w, h);
+    applyPrintReadyFilterRGBA(imgData.data, w, h, mode);
     ctx.putImageData(imgData, 0, 0);
   }
 
   async function processPage(page, maxDim, opts) {
-    const img = await loadPageSourceImg(page);
-    const rot = ((Number(page.rotation) || 0) % 360 + 360) % 360;
+    const forceSrcId = (opts && opts.useOrigSrc && page.origSrcId) ? page.origSrcId : null;
+    const img = await loadPageSourceImg(page, forceSrcId);
+    const rot = (opts && opts.useOrigSrc && page.origSrcId) ? 0 : (((Number(page.rotation) || 0) % 360 + 360) % 360);
     const swap = (rot === 90 || rot === 270);
     const rotW = swap ? img.naturalHeight : img.naturalWidth;
     const rotH = swap ? img.naturalWidth : img.naturalHeight;
@@ -2487,20 +2632,13 @@ main {
     ctx.fillRect(0, 0, cv.width, cv.height);
 
     const filter = (opts && opts.forceOriginal) ? "original" : normalizeFilter(page.filter);
-    const brPct = 100 + ((opts && opts.forceOriginal) ? 0 : (Number(page.brightness) || 0));
-    const ctPct = 100 + ((opts && opts.forceOriginal) ? 0 : (Number(page.contrast) || 0));
-    let brMul = brPct / 100, ctMul = ctPct / 100, satMul = 1, grayMode = false;
+    const userBr = (opts && opts.forceOriginal) ? 0 : (Number(page.brightness) || 0);
+    const userCt = (opts && opts.forceOriginal) ? 0 : (Number(page.contrast) || 0);
 
-    if (filter === "magic") { brMul *= 1.02; ctMul *= 1.07; satMul = 1.12; }
-    else if (filter === "bw") { grayMode = true; brMul *= 1.03; ctMul *= 1.18; }
-
-    const useCtxFilter = SUPPORTS_CTX_FILTER && !(opts && opts.forceOriginal && brPct === 100 && ctPct === 100);
-    if (useCtxFilter) {
-      let f = `brightness(${brPct}%) contrast(${ctPct}%)`;
-      if (filter === "magic") f += " brightness(102%) contrast(107%) saturate(112%)";
-      else if (filter === "bw") f += " grayscale(100%) brightness(103%) contrast(118%)";
-      ctx.filter = f;
-    }
+    // Draw raw image (apply user sliders only AFTER Magic Color / B&W normalization so paper stays pure white!)
+    const applyDirectSliders = (filter === "original") && (userBr !== 0 || userCt !== 0);
+    const useCtxFilter = SUPPORTS_CTX_FILTER && applyDirectSliders;
+    if (useCtxFilter) ctx.filter = `brightness(${100 + userBr}%) contrast(${100 + userCt}%)`;
 
     ctx.save();
     ctx.scale(scale, scale);
@@ -2511,12 +2649,16 @@ main {
     ctx.restore();
     if (useCtxFilter) ctx.filter = "none";
 
-    if (!SUPPORTS_CTX_FILTER && (brMul !== 1 || ctMul !== 1 || satMul !== 1 || grayMode)) {
-      applyManualColorFilter(ctx, cv.width, cv.height, brMul, ctMul, satMul, grayMode);
+    if (!SUPPORTS_CTX_FILTER && applyDirectSliders) {
+      applyManualColorFilter(ctx, cv.width, cv.height, (100 + userBr) / 100, (100 + userCt) / 100, 1, false);
     }
 
-    if (filter === "magic") applySoftIlluminationLevel(ctx, cv.width, cv.height, 0.55);
-    else if (filter === "bw") applySoftIlluminationLevel(ctx, cv.width, cv.height, 0.65);
+    if (filter === "magic" || filter === "bw") {
+      applyPrintReadyFilter(ctx, cv.width, cv.height, filter);
+      if (userBr !== 0 || userCt !== 0) {
+        applyManualColorFilter(ctx, cv.width, cv.height, (100 + userBr) / 100, (100 + userCt) / 100, 1, false);
+      }
+    }
 
     return cv;
   }
@@ -2527,129 +2669,347 @@ main {
     finally { zeroCanvas(cv); }
   }
 
-  /* ---------- Conservative Auto-Crop (Single Shared Helper) ---------- */
-  // Pure function exposed for testing: returns {l,t,r,b} in integer % with >=5% safety margin,
-  // or full frame {l:0,t:0,r:0,b:0} whenever borders aren't unmistakably paper-vs-background.
-  function computeAutoCropFromLuma(w, h, luma) {
-    const FULL = { l: 0, t: 0, r: 0, b: 0 };
-    if (!luma || w < 40 || h < 40) return FULL;
-    const medianOf = arr => {
-      if (!arr.length) return 0;
-      const s = arr.slice().sort((a, b) => a - b);
-      return s[s.length >> 1];
-    };
-    const band = Math.max(2, Math.round(Math.min(w, h) * 0.03));
-    const sideSamples = { t: [], b: [], l: [], r: [] };
-    for (let x = 0; x < w; x += 2) {
-      for (let y = 0; y < band; y++) sideSamples.t.push(luma[y * w + x]);
-      for (let y = h - band; y < h; y++) sideSamples.b.push(luma[y * w + x]);
+  /* ---------- 4-Corner Document Quad Detector (Tight ~1.2% Margin, Zero Inner-Text Lock) ---------- */
+  function polyArea(pts) {
+    let a = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const p = pts[i], q = pts[(i + 1) % pts.length];
+      a += p.x * q.y - q.x * p.y;
     }
-    for (let y = 0; y < h; y += 2) {
-      for (let x = 0; x < band; x++) sideSamples.l.push(luma[y * w + x]);
-      for (let x = w - band; x < w; x++) sideSamples.r.push(luma[y * w + x]);
-    }
-    const center = [];
-    const cx0 = Math.round(w * 0.3), cx1 = Math.round(w * 0.7);
-    const cy0 = Math.round(h * 0.3), cy1 = Math.round(h * 0.7);
-    for (let y = cy0; y < cy1; y += 3) {
-      for (let x = cx0; x < cx1; x += 3) center.push(luma[y * w + x]);
-    }
-    const fgMed = medianOf(center);
-    if (fgMed < 145) return FULL; // low-key or non-paper photo
-
-    const bgSides = [
-      medianOf(sideSamples.t), medianOf(sideSamples.b),
-      medianOf(sideSamples.l), medianOf(sideSamples.r)
-    ];
-    const bgMed = medianOf(bgSides);
-    // Require clear bright-paper-on-darker-background contrast
-    if (fgMed - bgMed < 32) return FULL;
-
-    const borderDiffCount = arr => arr.filter(v => fgMed - v >= 28).length / Math.max(1, arr.length);
-    const sideHasBg = {
-      t: borderDiffCount(sideSamples.t) >= 0.65,
-      b: borderDiffCount(sideSamples.b) >= 0.65,
-      l: borderDiffCount(sideSamples.l) >= 0.65,
-      r: borderDiffCount(sideSamples.r) >= 0.65
-    };
-    const bgSideCount = [sideHasBg.t, sideHasBg.b, sideHasBg.l, sideHasBg.r].filter(Boolean).length;
-    if (bgSideCount < 2) return FULL;
-
-    const paperThr = fgMed - Math.max(30, (fgMed - bgMed) * 0.45);
-    const isPaperLineRow = y => {
-      let paper = 0, total = 0;
-      const start = Math.round(w * 0.12), end = Math.round(w * 0.88);
-      for (let x = start; x < end; x += 2) {
-        if (luma[y * w + x] >= paperThr) paper++;
-        total++;
-      }
-      return total > 0 && (paper / total) >= 0.55;
-    };
-    const isPaperLineCol = x => {
-      let paper = 0, total = 0;
-      const start = Math.round(h * 0.12), end = Math.round(h * 0.88);
-      for (let y = start; y < end; y += 2) {
-        if (luma[y * w + x] >= paperThr) paper++;
-        total++;
-      }
-      return total > 0 && (paper / total) >= 0.55;
-    };
-
-    const findEdge = (limit, checkFn) => {
-      let run = 0;
-      for (let i = 0; i < limit; i++) {
-        if (checkFn(i)) {
-          if (++run >= 3) return Math.max(0, i - 2);
-        } else {
-          run = 0;
-        }
-      }
-      return 0;
-    };
-
-    const outerPaperOk = (count, lineFn) => {
-      if (count < 4) return true;
-      let paperRows = 0;
-      for (let i = 0; i < count; i++) if (lineFn(i)) paperRows++;
-      return (paperRows / count) < 0.2;
-    };
-
-    const maxPxY = Math.floor(h * 0.32), maxPxX = Math.floor(w * 0.32);
-    let topPx = sideHasBg.t ? findEdge(maxPxY, isPaperLineRow) : 0;
-    let botPx = sideHasBg.b ? findEdge(maxPxY, i => isPaperLineRow(h - 1 - i)) : 0;
-    let leftPx = sideHasBg.l ? findEdge(maxPxX, isPaperLineCol) : 0;
-    let rightPx = sideHasBg.r ? findEdge(maxPxX, i => isPaperLineCol(w - 1 - i)) : 0;
-    if (!outerPaperOk(topPx, isPaperLineRow)) topPx = 0;
-    if (!outerPaperOk(botPx, i => isPaperLineRow(h - 1 - i))) botPx = 0;
-    if (!outerPaperOk(leftPx, isPaperLineCol)) leftPx = 0;
-    if (!outerPaperOk(rightPx, i => isPaperLineCol(w - 1 - i))) rightPx = 0;
-
-    // Sanity gates: must keep substantial paper area and reasonable aspect ratio
-    const innerW = (w - leftPx - rightPx) / w;
-    const innerH = (h - topPx - botPx) / h;
-    if (innerW < 0.48 || innerH < 0.48 || innerW * innerH < 0.32) return FULL;
-    if (Math.max(topPx / h, botPx / h, leftPx / w, rightPx / w) > 0.30) return FULL;
-
-    // Apply >=5% safety margin outward around detected borders
-    const l = Math.round(clamp((leftPx / w - AUTO_CROP_MARGIN) * 100, 0, 35));
-    const r = Math.round(clamp((rightPx / w - AUTO_CROP_MARGIN) * 100, 0, 35));
-    const t = Math.round(clamp((topPx / h - AUTO_CROP_MARGIN) * 100, 0, 35));
-    const b = Math.round(clamp((botPx / h - AUTO_CROP_MARGIN) * 100, 0, 35));
-
-    if (l + r + t + b < 2) return FULL;
-    return { l, t, r, b };
+    return a * 0.5;
   }
 
-  async function computeAutoCrop(page) {
-    const cv = await processPage(page, 480, { ignoreCrop: true, forceOriginal: true });
+  function convexHull(points) {
+    if (points.length < 3) return points.slice();
+    const pts = points.slice().sort((a, b) => a.x - b.x || a.y - b.y);
+    const cross = (o, a, b) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+    const lower = [];
+    for (const p of pts) {
+      while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+      lower.push(p);
+    }
+    const upper = [];
+    for (let i = pts.length - 1; i >= 0; i--) {
+      const p = pts[i];
+      while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+      upper.push(p);
+    }
+    lower.pop(); upper.pop();
+    return lower.concat(upper);
+  }
+
+  function fitLineRobust(pts) {
+    if (!pts || pts.length < 6) return null;
+    const n = pts.length;
+    const w = new Float64Array(n).fill(1);
+    let a = 0, b = 1, c = 0;
+    for (let iter = 0; iter < 5; iter++) {
+      let sw = 0, mx = 0, my = 0;
+      for (let i = 0; i < n; i++) { sw += w[i]; mx += w[i] * pts[i].x; my += w[i] * pts[i].y; }
+      if (sw <= 1e-6) return null;
+      mx /= sw; my /= sw;
+      let sxx = 0, syy = 0, sxy = 0;
+      for (let i = 0; i < n; i++) {
+        const dx = pts[i].x - mx, dy = pts[i].y - my;
+        sxx += w[i] * dx * dx; syy += w[i] * dy * dy; sxy += w[i] * dx * dy;
+      }
+      const theta = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+      a = -Math.sin(theta); b = Math.cos(theta); c = -(a * mx + b * my);
+      const delta = 2.0;
+      for (let i = 0; i < n; i++) {
+        const d = Math.abs(a * pts[i].x + b * pts[i].y + c);
+        w[i] = d <= delta ? 1 : (delta / d);
+      }
+    }
+    return { a, b, c };
+  }
+
+  function intersectLines(l1, l2) {
+    if (!l1 || !l2) return null;
+    const det = l1.a * l2.b - l2.a * l1.b;
+    if (Math.abs(det) < 1e-4) return null;
+    return { x: (l1.b * l2.c - l2.b * l1.c) / det, y: (l2.a * l1.c - l1.a * l2.c) / det };
+  }
+
+  function orderQuadCW(pts) {
+    let cx = 0, cy = 0;
+    for (const p of pts) { cx += p.x; cy += p.y; }
+    cx /= pts.length; cy /= pts.length;
+    const sorted = pts.slice().sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+    let tlIdx = 0, bestSum = Infinity;
+    for (let i = 0; i < 4; i++) {
+      const s = sorted[i].x + sorted[i].y;
+      if (s < bestSum) { bestSum = s; tlIdx = i; }
+    }
+    return [0, 1, 2, 3].map(k => sorted[(tlIdx + k) % 4]);
+  }
+
+  function isConvexValidQuad(quad, minSidePx, minAreaPx, maxAreaPx) {
+    if (!quad || quad.length !== 4) return false;
+    let sign = 0;
+    for (let i = 0; i < 4; i++) {
+      const a = quad[i], b = quad[(i + 1) % 4], c = quad[(i + 2) % 4];
+      const ex1 = b.x - a.x, ey1 = b.y - a.y, ex2 = c.x - b.x, ey2 = c.y - b.y;
+      const len1 = Math.hypot(ex1, ey1), len2 = Math.hypot(ex2, ey2);
+      if (len1 < minSidePx || len2 < minSidePx) return false;
+      const cr = ex1 * ey2 - ey1 * ex2;
+      if (Math.abs(cr) < 1e-3) return false;
+      const s = cr > 0 ? 1 : -1;
+      if (sign === 0) sign = s;
+      else if (s !== sign) return false;
+      const dot = -(ex1 * ex2 + ey1 * ey2) / (len1 * len2);
+      if (dot < -0.6428 || dot > 0.6428) return false;
+    }
+    const area = Math.abs(polyArea(quad));
+    return area >= minAreaPx && area <= maxAreaPx;
+  }
+
+  function morphBin(src, w, h, r, dilate) {
+    const tmp = new Uint8Array(w * h);
+    const dst = new Uint8Array(w * h);
+    for (let y = 0; y < h; y++) {
+      const off = y * w;
+      for (let x = 0; x < w; x++) {
+        let val = dilate ? 0 : 1;
+        for (let xx = Math.max(0, x - r); xx <= Math.min(w - 1, x + r); xx++) {
+          const v = src[off + xx];
+          if (dilate ? v : !v) { val = dilate ? 1 : 0; break; }
+        }
+        tmp[off + x] = val;
+      }
+    }
+    for (let y = 0; y < h; y++) {
+      const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r);
+      for (let x = 0; x < w; x++) {
+        let val = dilate ? 0 : 1;
+        for (let yy = y0; yy <= y1; yy++) {
+          const v = tmp[yy * w + x];
+          if (dilate ? v : !v) { val = dilate ? 1 : 0; break; }
+        }
+        dst[y * w + x] = val;
+      }
+    }
+    return dst;
+  }
+
+  function detectDocumentQuadFromLuma(w, h, luma) {
+    if (!luma || w < 48 || h < 48) return null;
+    const n = w * h;
+    const pct = (arr, q) => {
+      if (!arr.length) return 0;
+      const s = arr.slice().sort((a, b) => a - b);
+      return s[Math.min(s.length - 1, Math.max(0, Math.floor(s.length * q)))];
+    };
+
+    const center = [];
+    const cx0 = Math.round(w * 0.25), cx1 = Math.round(w * 0.75);
+    const cy0 = Math.round(h * 0.25), cy1 = Math.round(h * 0.75);
+    for (let y = cy0; y < cy1; y += 2) {
+      for (let x = cx0; x < cx1; x += 2) center.push(luma[y * w + x]);
+    }
+    const fgP70 = pct(center, 0.70);
+    if (fgP70 < 120) return null;
+
+    const band = Math.max(3, Math.round(Math.min(w, h) * 0.035));
+    const ring = [];
+    const sideDark = [0, 0, 0, 0], sideTot = [0, 0, 0, 0];
+    const darkCheck = fgP70 - 55;
+    for (let x = 0; x < w; x++) {
+      for (let y = 0; y < band; y++) { const v = luma[y * w + x]; ring.push(v); sideTot[0]++; if (v < darkCheck) sideDark[0]++; }
+      for (let y = h - band; y < h; y++) { const v = luma[y * w + x]; ring.push(v); sideTot[2]++; if (v < darkCheck) sideDark[2]++; }
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < band; x++) { const v = luma[y * w + x]; ring.push(v); sideTot[3]++; if (v < darkCheck) sideDark[3]++; }
+      for (let x = w - band; x < w; x++) { const v = luma[y * w + x]; ring.push(v); sideTot[1]++; if (v < darkCheck) sideDark[1]++; }
+    }
+    const sideDarkFrac = sideDark.map((d, i) => d / Math.max(1, sideTot[i]));
+    const totalRingDark = sideDark.reduce((a, b) => a + b, 0) / Math.max(1, ring.length);
+    const bgP25 = pct(ring, 0.25);
+
+    if (totalRingDark < 0.08 && Math.max(...sideDarkFrac) < 0.25) return null;
+    if (fgP70 - bgP25 < 45) return null;
+
+    const bgRef = Math.min(bgP25, fgP70 - 65);
+    const thr = clamp(Math.min(fgP70 * 0.50, (bgRef + fgP70) * 0.45), 52, fgP70 - 45);
+    let mask = new Uint8Array(n);
+    for (let i = 0; i < n; i++) mask[i] = luma[i] >= thr ? 1 : 0;
+
+    const closeR = Math.max(2, Math.round(Math.min(w, h) * 0.012));
+    mask = morphBin(mask, w, h, closeR, true);
+    mask = morphBin(mask, w, h, closeR, false);
+    mask = morphBin(mask, w, h, 1, false);
+    mask = morphBin(mask, w, h, 1, true);
+
+    const labels = new Int32Array(n);
+    const queue = new Int32Array(n);
+    let bestLabel = 0, bestScore = -1, curLabel = 0;
+    for (let i = 0; i < n; i++) {
+      if (!mask[i] || labels[i]) continue;
+      curLabel++;
+      let head = 0, tail = 0, count = 0, inCenter = 0;
+      queue[tail++] = i; labels[i] = curLabel;
+      while (head < tail) {
+        const idx = queue[head++]; count++;
+        const x = idx % w, y = (idx / w) | 0;
+        if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) inCenter++;
+        if (x > 0 && mask[idx - 1] && !labels[idx - 1]) { labels[idx - 1] = curLabel; queue[tail++] = idx - 1; }
+        if (x + 1 < w && mask[idx + 1] && !labels[idx + 1]) { labels[idx + 1] = curLabel; queue[tail++] = idx + 1; }
+        if (y > 0 && mask[idx - w] && !labels[idx - w]) { labels[idx - w] = curLabel; queue[tail++] = idx - w; }
+        if (y + 1 < h && mask[idx + w] && !labels[idx + w]) { labels[idx + w] = curLabel; queue[tail++] = idx + w; }
+      }
+      const score = inCenter > 0 ? count + inCenter * 2 : count * 0.25;
+      if (score > bestScore) { bestScore = score; bestLabel = curLabel; }
+    }
+    if (!bestLabel) return null;
+
+    const doc = new Uint8Array(n);
+    let docArea = 0;
+    for (let i = 0; i < n; i++) if (labels[i] === bestLabel) { doc[i] = 1; docArea++; }
+    if (docArea < n * 0.22) return null;
+
+    // Fill interior holes via border BFS so dark text/logos/tables NEVER pull corners inward
+    const outside = new Uint8Array(n);
+    let oh = 0, ot = 0;
+    const pushOut = idx => { if (!doc[idx] && !outside[idx]) { outside[idx] = 1; queue[ot++] = idx; } };
+    for (let x = 0; x < w; x++) { pushOut(x); pushOut((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { pushOut(y * w); pushOut(y * w + w - 1); }
+    while (oh < ot) {
+      const idx = queue[oh++];
+      const x = idx % w, y = (idx / w) | 0;
+      if (x > 0) pushOut(idx - 1);
+      if (x + 1 < w) pushOut(idx + 1);
+      if (y > 0) pushOut(idx - w);
+      if (y + 1 < h) pushOut(idx + w);
+    }
+    const solid = new Uint8Array(n);
+    for (let i = 0; i < n; i++) solid[i] = outside[i] ? 0 : 1;
+
+    const allBoundary = [];
+    for (let y = 0; y < h; y++) {
+      const off = y * w;
+      for (let x = 0; x < w; x++) {
+        if (!solid[off + x]) continue;
+        if (x === 0 || x === w - 1 || y === 0 || y === h - 1 ||
+            !solid[off + x - 1] || !solid[off + x + 1] ||
+            !solid[off - w + x] || !solid[off + w + x]) {
+          allBoundary.push({ x, y });
+        }
+      }
+    }
+    if (allBoundary.length < 40) return null;
+
+    const hull = convexHull(allBoundary);
+    if (hull.length < 4) return null;
+    let tl = hull[0], tr = hull[0], br = hull[0], bl = hull[0];
+    for (const p of hull) {
+      if (p.x + p.y < tl.x + tl.y) tl = p;
+      if (p.x + p.y > br.x + br.y) br = p;
+      if (p.x - p.y > tr.x - tr.y) tr = p;
+      if (p.x - p.y < bl.x - bl.y) bl = p;
+    }
+    const rough = [tl, tr, br, bl];
+    const minSide = Math.min(w, h) * 0.25;
+    if (!isConvexValidQuad(rough, minSide, n * 0.24, n * 1.01)) return null;
+
+    const cx = (tl.x + tr.x + br.x + bl.x) * 0.25, cy = (tl.y + tr.y + br.y + bl.y) * 0.25;
+    const refinedLines = [];
+    for (let side = 0; side < 4; side++) {
+      const p1 = rough[side], p2 = rough[(side + 1) % 4];
+      const ex = p2.x - p1.x, ey = p2.y - p1.y, len = Math.hypot(ex, ey);
+      if (len < 10) { refinedLines.push(null); continue; }
+      const nx = ey / len, ny = -ex / len;
+      const bandPts = [];
+      const maxDist = Math.max(8, Math.min(w, h) * 0.08);
+      for (const bp of allBoundary) {
+        if (bp.x <= 1 || bp.x >= w - 2 || bp.y <= 1 || bp.y >= h - 2) continue;
+        const t = ((bp.x - p1.x) * ex + (bp.y - p1.y) * ey) / (len * len);
+        if (t < 0.14 || t > 0.86) continue;
+        const dist = (bp.x - p1.x) * nx + (bp.y - p1.y) * ny;
+        if (Math.abs(dist) <= maxDist) bandPts.push(bp);
+      }
+      const line = bandPts.length >= Math.max(12, len * 0.25) ? fitLineRobust(bandPts) : null;
+      if (line && (line.a * cx + line.b * cy + line.c > 0)) {
+        line.a = -line.a; line.b = -line.b; line.c = -line.c;
+      }
+      refinedLines.push(line);
+    }
+
+    const edgeLine = (p1, p2) => {
+      const ex = p2.x - p1.x, ey = p2.y - p1.y, len = Math.hypot(ex, ey) || 1;
+      let a = ey / len, b = -ex / len, c = -(a * p1.x + b * p1.y);
+      if (a * cx + b * cy + c > 0) { a = -a; b = -b; c = -c; }
+      return { a, b, c };
+    };
+    const marginPx = Math.min(w, h) * 0.012; // tight ~1.2% safety margin outward
+    const shiftedLines = refinedLines.map((ln, i) => ln
+      ? { a: ln.a, b: ln.b, c: ln.c - marginPx }
+      : edgeLine(rough[i], rough[(i + 1) % 4]));
+
+    const corners = [];
+    for (let i = 0; i < 4; i++) {
+      const inter = intersectLines(shiftedLines[(i + 3) % 4], shiftedLines[i]);
+      const fb = rough[i];
+      const chosen = (inter && Math.hypot(inter.x - fb.x, inter.y - fb.y) < Math.min(w, h) * 0.14) ? inter : fb;
+      corners.push({ x: clamp(chosen.x / (w - 1), 0, 1), y: clamp(chosen.y / (h - 1), 0, 1) });
+    }
+    const ordered = orderQuadCW(corners);
+    if (!isConvexValidQuad(ordered.map(p => ({ x: p.x * w, y: p.y * h })), minSide, n * 0.24, n * 1.01)) return null;
+
+    let bgConfirmedSides = 0;
+    const pxQuad = ordered.map(p => ({ x: p.x * w, y: p.y * h }));
+    for (let side = 0; side < 4; side++) {
+      if (!refinedLines[side]) continue;
+      const p1 = pxQuad[side], p2 = pxQuad[(side + 1) % 4];
+      const ex = p2.x - p1.x, ey = p2.y - p1.y, len = Math.hypot(ex, ey) || 1;
+      const nx = ey / len, ny = -ex / len;
+      let outDark = 0, outTot = 0;
+      const probe = Math.max(4, Math.round(Math.min(w, h) * 0.03));
+      for (let k = 0; k <= 20; k++) {
+        const t = 0.15 + 0.7 * (k / 20);
+        const sx = Math.round(p1.x + ex * t + nx * probe), sy = Math.round(p1.y + ey * t + ny * probe);
+        if (sx < 0 || sx >= w || sy < 0 || sy >= h) continue;
+        outTot++;
+        if (luma[sy * w + sx] < fgP70 - 40) outDark++;
+      }
+      if (outTot >= 5 && outDark / outTot >= 0.45) bgConfirmedSides++;
+    }
+    if (bgConfirmedSides < 2 && Math.max(...sideDarkFrac) < 0.35) return null;
+
+    const area = Math.abs(polyArea(ordered));
+    const maxInset = Math.max(
+      ordered[0].x, ordered[0].y, 1 - ordered[1].x, ordered[1].y,
+      1 - ordered[2].x, 1 - ordered[2].y, ordered[3].x, 1 - ordered[3].y
+    );
+    const skewDeg = Math.max(
+      Math.abs(Math.atan2(ordered[1].y - ordered[0].y, ordered[1].x - ordered[0].x) * 180 / Math.PI),
+      Math.abs(Math.atan2(ordered[2].y - ordered[3].y, ordered[2].x - ordered[3].x) * 180 / Math.PI),
+      Math.abs(Math.atan2(ordered[3].x - ordered[0].x, ordered[3].y - ordered[0].y) * 180 / Math.PI),
+      Math.abs(Math.atan2(ordered[2].x - ordered[1].x, ordered[2].y - ordered[1].y) * 180 / Math.PI)
+    );
+    const needsWarp = area < 0.975 || maxInset >= 0.025 || skewDeg >= 1.8;
+    return { pts: ordered, area, skewDeg, maxInset, bgConfirmedSides, needsWarp };
+  }
+
+  function computeAutoCropFromLuma(w, h, luma) {
+    const q = detectDocumentQuadFromLuma(w, h, luma);
+    if (!q || !q.needsWarp) return { l: 0, t: 0, r: 0, b: 0 };
+    const xs = q.pts.map(p => p.x), ys = q.pts.map(p => p.y);
+    return {
+      l: Math.round(clamp(Math.min(...xs) * 100, 0, 40)),
+      r: Math.round(clamp((1 - Math.max(...xs)) * 100, 0, 40)),
+      t: Math.round(clamp(Math.min(...ys) * 100, 0, 40)),
+      b: Math.round(clamp((1 - Math.max(...ys)) * 100, 0, 40))
+    };
+  }
+
+  async function detectDocumentQuad(page, useOrig) {
+    const cv = await processPage(page, 340, { ignoreCrop: true, forceOriginal: true, useOrigSrc: Boolean(useOrig) });
     try {
       const w = cv.width, h = cv.height;
       const data = cv.getContext("2d").getImageData(0, 0, w, h).data;
       const luma = new Float32Array(w * h);
-      for (let i = 0; i < w * h; i++) {
-        luma[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
-      }
-      return computeAutoCropFromLuma(w, h, luma);
+      for (let i = 0; i < w * h; i++) luma[i] = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+      return detectDocumentQuadFromLuma(w, h, luma);
     } finally { zeroCanvas(cv); }
   }
 
@@ -2780,9 +3140,20 @@ main {
       toast("جارٍ تجهيز الصور محليًا…");
       const newPages = [];
       for (const f of imgs) {
-        const srcId = await fileToStoredBlob(f, MAX_PROCESS_DIM);
-        const pg = newPage(srcId, "magic");
-        try { pg.crop = await computeAutoCrop(pg); } catch (e) { pg.crop = { l: 0, t: 0, r: 0, b: 0 }; }
+        const rawSrcId = await fileToStoredBlob(f, MAX_PROCESS_DIM);
+        let pg = newPage(rawSrcId, "magic");
+        try {
+          const q = await detectDocumentQuad(pg, false);
+          if (q && q.needsWarp) {
+            const warpedSrcId = await warpPagePerspective(pg, q.pts, false);
+            pg.origSrcId = rawSrcId;
+            pg.srcId = warpedSrcId;
+            pg.crop = { l: 0, t: 0, r: 0, b: 0 };
+            pg.autoQuad = q.pts;
+          }
+        } catch (e) {
+          pg.crop = { l: 0, t: 0, r: 0, b: 0 };
+        }
         newPages.push(pg);
       }
       if (targetDoc) {
@@ -4055,7 +4426,11 @@ main {
     syncEditLabels();
     const img = $id("editImg");
     try {
-      const url = await pageDataUrl(draft, 960, 0.86, { ignoreCrop: true, forceOriginal: comparingOrig });
+      const url = await pageDataUrl(draft, 960, 0.86, {
+        ignoreCrop: true,
+        forceOriginal: comparingOrig || perspMode,
+        useOrigSrc: comparingOrig || perspMode
+      });
       if (seq !== previewSeq || editDraft !== draft) return;
       img.src = url;
       if (img.decode) await img.decode().catch(() => {});
@@ -4140,8 +4515,8 @@ main {
     return A.map((row, i) => b[i] / row[i]);
   }
 
-  async function warpPagePerspective(page, pts) {
-    const sc = await processPage(page, MAX_PROCESS_DIM, { ignoreCrop: true, forceOriginal: true });
+  async function warpPagePerspective(page, pts, useOrig) {
+    const sc = await processPage(page, MAX_PROCESS_DIM, { ignoreCrop: true, forceOriginal: true, useOrigSrc: Boolean(useOrig) });
     let oc = null;
     try {
       const W = sc.width, H = sc.height;
@@ -4547,13 +4922,12 @@ main {
     $id("btnEnhanceAll").disabled = true;
     try {
       for (const p of d.pages) {
-        const a = await analyzePage(p);
-        p.filter = "magic"; p.brightness = a.brightness; p.contrast = a.contrast;
+        p.filter = "magic"; p.brightness = 0; p.contrast = 0;
         invalidatePageThumb(p.id);
       }
       await saveDoc(d);
       renderPages();
-      toast("حُسّنت كل الصفحات بلطف ✓");
+      toast("طُبّق فلتر «ألوان محسّنة» الجاهز للطباعة على كل الصفحات ✓");
     } catch (e) { toast("تعذّر تحسين الصفحات", true); }
     finally { $id("btnEnhanceAll").disabled = false; }
   };
@@ -4671,53 +5045,82 @@ main {
   $id("cropReset").onclick = () => { if (!editDraft) return; editDraft.crop = { t: 0, b: 0, r: 0, l: 0 }; cropActive = false; syncEditorControls(); positionCropOverlay(); };
   $id("btnResetAll").onclick = () => {
     if (!editDraft) return;
+    if (editDraft.origSrcId) {
+      editDraft.srcId = editDraft.origSrcId;
+      delete editDraft.origSrcId;
+      delete editDraft.autoQuad;
+    }
     editDraft.filter = "original"; editDraft.brightness = 0; editDraft.contrast = 0; editDraft.rotation = 0; editDraft.crop = { t: 0, b: 0, r: 0, l: 0 };
     cropActive = false; syncEditorControls(); refreshPreview();
   };
   $id("btnAutoEnhance").onclick = async () => {
     if (!editDraft) return;
-    try {
-      const a = await analyzePage(editDraft);
-      editDraft.filter = "magic"; editDraft.brightness = a.brightness; editDraft.contrast = a.contrast;
-      syncEditorControls(); refreshPreview(); toast("طُبّق تحسين لطيف — راجع المعاينة ثم احفظ");
-    } catch (e) { toast("تعذّر التحليل", true); }
+    editDraft.filter = "magic";
+    editDraft.brightness = 0;
+    editDraft.contrast = 0;
+    syncEditorControls();
+    await refreshPreview();
+    toast("طُبّق فلتر «ألوان محسّنة» الجاهز للطباعة ✓");
   };
   $id("btnAutoCrop").onclick = async () => {
     if (!editDraft) return;
     try {
-      const c = await computeAutoCrop(editDraft);
-      if (c.l + c.r + c.t + c.b === 0) {
+      toast("جارٍ اكتشاف زوايا الفاتورة وتسويتها…");
+      const hasOrig = Boolean(editDraft.origSrcId);
+      const q = await detectDocumentQuad(editDraft, hasOrig);
+      if (!q || !q.needsWarp) {
         toast("الحواف غير واضحة بما يكفي — أبقيت الإطار كاملًا لتفادي قص الأرقام");
         cropActive = false;
-      } else {
-        editDraft.crop = c;
-        cropActive = true;
-        toast("حُدّدت الحواف بهامش أمان 5% ✓");
+        syncEditorControls(); positionCropOverlay();
+        return;
       }
-      syncEditorControls(); positionCropOverlay();
+      // Warp from origSrcId || srcId; store origSrcId for reset/compare
+      const rawId = editDraft.origSrcId || editDraft.srcId;
+      const newSrc = await warpPagePerspective(editDraft, q.pts, hasOrig);
+      editDraft.origSrcId = rawId;
+      editDraft.srcId = newSrc;
+      editDraft.autoQuad = q.pts;
+      editDraft.rotation = 0;
+      editDraft.crop = { t: 0, b: 0, r: 0, l: 0 };
+      editCreatedSrcIds.add(newSrc);
+      cropActive = false;
+      syncEditorControls();
+      await refreshPreview();
+      toast("قُصّت الحواف وسُوّيت الفاتورة تلقائيًا ✓");
     } catch (e) { toast("تعذّر اكتشاف الحواف", true); }
   };
-  $id("btnPerspective").onclick = () => {
+  $id("btnPerspective").onclick = async () => {
     if (!editDraft) return;
-    perspPts = [{ x: 0.06, y: 0.06 }, { x: 0.94, y: 0.06 }, { x: 0.94, y: 0.94 }, { x: 0.06, y: 0.94 }];
+    const hasOrig = Boolean(editDraft.origSrcId);
+    let q = null;
+    try { q = await detectDocumentQuad(editDraft, hasOrig); } catch (e) {}
+    perspPts = (q && q.pts) ? q.pts.map(p => ({ x: p.x, y: p.y }))
+      : (editDraft.autoQuad ? editDraft.autoQuad.map(p => ({ x: p.x, y: p.y }))
+        : [{ x: 0.04, y: 0.04 }, { x: 0.96, y: 0.04 }, { x: 0.96, y: 0.96 }, { x: 0.04, y: 0.96 }]);
     perspMode = true;
     $id("perspBar").classList.remove("hidden");
     $id("cropBox").classList.add("hidden");
+    await refreshPreview();
     positionPerspOverlay();
   };
   $id("btnCancelPersp").onclick = () => {
     perspMode = false; perspPts = null;
     $id("perspBar").classList.add("hidden");
     $id("perspLayer").classList.add("hidden");
+    refreshPreview();
     positionCropOverlay();
   };
   $id("btnApplyPersp").onclick = async () => {
     if (!editDraft || !perspPts) return;
     try {
       toast("جارٍ تسوية المنظور…");
-      const newSrc = await warpPagePerspective(editDraft, perspPts);
-      if (!editDraft.origSrcId) editDraft.origSrcId = editDraft.srcId;
+      const hasOrig = Boolean(editDraft.origSrcId);
+      // Warp from origSrcId || srcId; store origSrcId for reset/compare
+      const rawId = editDraft.origSrcId || editDraft.srcId;
+      const newSrc = await warpPagePerspective(editDraft, perspPts, hasOrig);
+      editDraft.origSrcId = rawId;
       editDraft.srcId = newSrc;
+      editDraft.autoQuad = perspPts.map(p => ({ x: p.x, y: p.y }));
       editDraft.rotation = 0;
       editDraft.crop = { t: 0, b: 0, r: 0, l: 0 };
       editCreatedSrcIds.add(newSrc);
@@ -5122,6 +5525,8 @@ main {
   window.__buildArchiveFileName = buildArchiveFileName;
   window.__buildArchivePath = buildArchivePath;
   window.__computeAutoCropFromLuma = computeAutoCropFromLuma;
+  window.__detectDocumentQuad = detectDocumentQuadFromLuma;
+  window.__applyPrintReadyFilterRGBA = applyPrintReadyFilterRGBA;
   window.__planSync = planSync;
   window.__syncNow = syncNow;
 })();
