@@ -3529,8 +3529,9 @@ function invalidateImgCacheKey(key) {
 }
 
 const imgCachePending = new Map();
-async function loadPageSourceImg(page) {
-  const key = page.srcId || page.src;
+async function loadPageSourceImg(page, useOrigSrc) {
+  const sid = (useOrigSrc && page.origSrcId) ? page.origSrcId : page.srcId;
+  const key = sid || page.src;
   if (!key) throw new Error("صفحة بلا صورة");
   if (imgCache.has(key)) {
     const hit = imgCache.get(key);
@@ -3539,14 +3540,15 @@ async function loadPageSourceImg(page) {
     return hit.img;
   }
   if (imgCachePending.has(key)) return imgCachePending.get(key);
-  const pending = loadPageSourceImgUncached(page, key);
+  const pending = loadPageSourceImgUncached(page, key, sid);
   imgCachePending.set(key, pending);
   try { return await pending; } finally { imgCachePending.delete(key); }
 }
-async function loadPageSourceImgUncached(page, key) {
+async function loadPageSourceImgUncached(page, key, sid) {
   let url = null, objUrl = null;
-  if (page.srcId) {
-    const blob = await getBlob(page.srcId);
+  const useSid = sid || page.srcId;
+  if (useSid) {
+    const blob = await getBlob(useSid);
     if (!blob) throw new Error("تعذّر العثور على بيانات الصورة");
     objUrl = URL.createObjectURL(blob);
     url = objUrl;
@@ -3893,27 +3895,23 @@ function applyAdaptiveBW(ctx, w, h, contrastAdj) {
 }
 
 const zeroCanvas = cv => { if (cv) { try { cv.width = 0; cv.height = 0; } catch (e) {} } };
-  const MAGIC_LUT_NEUTRAL = new Float32Array(256);
-  const MAGIC_LUT_COLOR = new Float32Array(256);
   const BW_LUT = new Float32Array(256);
   for (let i = 0; i < 256; i++) {
     const v = (i / 255) * 1.35;
-    MAGIC_LUT_NEUTRAL[i] = v >= 0.90 ? 1 : (v <= 0.11 ? 0 : Math.pow((v - 0.11) / (0.90 - 0.11), 1.44));
-    MAGIC_LUT_COLOR[i] = v >= 1.02 ? 1 : (v <= 0.10 ? 0 : Math.pow((v - 0.10) / (1.02 - 0.10), 1.26));
     BW_LUT[i] = v >= 0.89 ? 255 : (v <= 0.16 ? 0 : Math.pow((v - 0.16) / (0.89 - 0.16), 1.48) * 255);
   }
   const lutSample = (lut, v) => lut[Math.min(255, Math.max(0, Math.round(v * (255 / 1.35))))];
 
   function estimateLocalPaperBg(rgba, w, h) {
-    const cell = Math.max(8, Math.round(Math.min(w, h) / 34));
+    // Wide illumination window (> bold headers like أعلاف النور) so dark text never pulls local paper down
+    const cell = Math.max(20, Math.round(Math.min(w, h) / 14));
     const gw = Math.max(4, Math.ceil(w / cell));
     const gh = Math.max(4, Math.ceil(h / cell));
     const bgR = new Float32Array(gw * gh);
     const bgG = new Float32Array(gw * gh);
     const bgB = new Float32Array(gw * gh);
-    // O(N) 256-bin histograms per cell — zero sorting, zero GC allocations!
     const hR = new Uint32Array(256), hG = new Uint32Array(256), hB = new Uint32Array(256);
-    const step = cell >= 24 ? 3 : (cell >= 12 ? 2 : 1);
+    const step = cell >= 36 ? 3 : (cell >= 16 ? 2 : 1);
     const histPct = (hist, target) => {
       let acc = 0;
       for (let i = 0; i < 256; i++) {
@@ -3936,11 +3934,11 @@ const zeroCanvas = cv => { if (cv) { try { cv.width = 0; cv.height = 0; } catch 
             cnt++;
           }
         }
-        const target = Math.max(1, Math.floor(cnt * 0.88));
+        const target = Math.max(1, Math.floor(cnt * 0.90));
         const gi = gy * gw + gx;
-        bgR[gi] = cnt ? Math.max(70, histPct(hR, target)) : 200;
-        bgG[gi] = cnt ? Math.max(70, histPct(hG, target)) : 200;
-        bgB[gi] = cnt ? Math.max(70, histPct(hB, target)) : 200;
+        bgR[gi] = cnt ? Math.max(75, histPct(hR, target)) : 200;
+        bgG[gi] = cnt ? Math.max(75, histPct(hG, target)) : 200;
+        bgB[gi] = cnt ? Math.max(75, histPct(hB, target)) : 200;
       }
     }
 
@@ -4019,60 +4017,148 @@ const zeroCanvas = cv => { if (cv) { try { cv.width = 0; cv.height = 0; } catch 
     const { gw, gh, cell } = bg;
     const isBW = mode === "bw";
 
-    for (let y = 0; y < h; y++) {
-      const gyf = clamp((y + 0.5) / cell - 0.5, 0, gh - 1);
-      const gy0 = Math.floor(gyf), gy1 = Math.min(gh - 1, gy0 + 1), fy = gyf - gy0;
-      const w0y = 1 - fy;
-      for (let x = 0; x < w; x++) {
-        const gxf = clamp((x + 0.5) / cell - 0.5, 0, gw - 1);
-        const gx0 = Math.floor(gxf), gx1 = Math.min(gw - 1, gx0 + 1), fx = gxf - gx0;
-        const i00 = gy0 * gw + gx0, i10 = gy0 * gw + gx1;
-        const i01 = gy1 * gw + gx0, i11 = gy1 * gw + gx1;
-        const k00 = (1 - fx) * w0y, k10 = fx * w0y, k01 = (1 - fx) * fy, k11 = fx * fy;
-
-        const br = bg.r[i00] * k00 + bg.r[i10] * k10 + bg.r[i01] * k01 + bg.r[i11] * k11;
-        const bgc = bg.g[i00] * k00 + bg.g[i10] * k10 + bg.g[i01] * k01 + bg.g[i11] * k11;
-        const bb = bg.b[i00] * k00 + bg.b[i10] * k10 + bg.b[i01] * k01 + bg.b[i11] * k11;
-
-        const p = (y * w + x) * 4;
-        const nr = clamp(rgba[p] / br, 0, 1.35);
-        const ng = clamp(rgba[p + 1] / bgc, 0, 1.35);
-        const nb = clamp(rgba[p + 2] / bb, 0, 1.35);
-        const nL = 0.299 * nr + 0.587 * ng + 0.114 * nb;
-
-        if (isBW) {
+    if (isBW) {
+      for (let y = 0; y < h; y++) {
+        const gyf = clamp((y + 0.5) / cell - 0.5, 0, gh - 1);
+        const gy0 = Math.floor(gyf), gy1 = Math.min(gh - 1, gy0 + 1), fy = gyf - gy0, w0y = 1 - fy;
+        for (let x = 0; x < w; x++) {
+          const gxf = clamp((x + 0.5) / cell - 0.5, 0, gw - 1);
+          const gx0 = Math.floor(gxf), gx1 = Math.min(gw - 1, gx0 + 1), fx = gxf - gx0;
+          const i00 = gy0 * gw + gx0, i10 = gy0 * gw + gx1, i01 = gy1 * gw + gx0, i11 = gy1 * gw + gx1;
+          const k00 = (1 - fx) * w0y, k10 = fx * w0y, k01 = (1 - fx) * fy, k11 = fx * fy;
+          const br = bg.r[i00] * k00 + bg.r[i10] * k10 + bg.r[i01] * k01 + bg.r[i11] * k11;
+          const bgc = bg.g[i00] * k00 + bg.g[i10] * k10 + bg.g[i01] * k01 + bg.g[i11] * k11;
+          const bb = bg.b[i00] * k00 + bg.b[i10] * k10 + bg.b[i01] * k01 + bg.b[i11] * k11;
+          const p = (y * w + x) * 4;
+          const nL = 0.299 * clamp(rgba[p] / br, 0, 1.35) + 0.587 * clamp(rgba[p + 1] / bgc, 0, 1.35) + 0.114 * clamp(rgba[p + 2] / bb, 0, 1.35);
           const out = lutSample(BW_LUT, nL);
           rgba[p] = rgba[p + 1] = rgba[p + 2] = out;
-          continue;
         }
+      }
+      return;
+    }
 
-        const ch = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
-        const isInkColor = ch >= 0.12;
-        const lut = isInkColor ? MAGIC_LUT_COLOR : MAGIC_LUT_NEUTRAL;
-        let outR = lutSample(lut, nr);
-        let outG = lutSample(lut, ng);
-        let outB = lutSample(lut, nb);
-
-        if (!isInkColor && nL >= 0.80) {
-          const pull = clamp((nL - 0.80) / 0.11, 0, 1);
-          const s = pull * pull * (3 - 2 * pull);
-          outR = outR + (1 - outR) * s;
-          outG = outG + (1 - outG) * s;
-          outB = outB + (1 - outB) * s;
-        }
-
-        const outL = 0.299 * outR + 0.587 * outG + 0.114 * outB;
-        const sat = isInkColor ? 1.40 : 1.15;
-        outR = outL + (outR - outL) * sat;
-        outG = outL + (outG - outL) * sat;
-        outB = outL + (outB - outL) * sat;
-
-        rgba[p] = clamp(outR * 255, 0, 255);
-        rgba[p + 1] = clamp(outG * 255, 0, 255);
-        rgba[p + 2] = clamp(outB * 255, 0, 255);
+    // Pass 1: Large-scale illumination normalize + integral image for high-pass ruled-line separation
+    const fR = new Float32Array(n), fG = new Float32Array(n), fB = new Float32Array(n), fL = new Float32Array(n);
+    const satL = new Float32Array((w + 1) * (h + 1));
+    const stride = w + 1;
+    for (let y = 0; y < h; y++) {
+      const gyf = clamp((y + 0.5) / cell - 0.5, 0, gh - 1);
+      const gy0 = gyf | 0, gy1 = Math.min(gh - 1, gy0 + 1), fy = gyf - gy0, w0y = 1 - fy;
+      let rowSum = 0;
+      const sCur = (y + 1) * stride, sPrev = y * stride;
+      for (let x = 0; x < w; x++) {
+        const gxf = clamp((x + 0.5) / cell - 0.5, 0, gw - 1);
+        const gx0 = gxf | 0, gx1 = Math.min(gw - 1, gx0 + 1), fx = gxf - gx0;
+        const k00 = (1 - fx) * w0y, k10 = fx * w0y, k01 = (1 - fx) * fy, k11 = fx * fy;
+        const i00 = gy0 * gw + gx0, i10 = gy0 * gw + gx1, i01 = gy1 * gw + gx0, i11 = gy1 * gw + gx1;
+        const lr = bg.r[i00] * k00 + bg.r[i10] * k10 + bg.r[i01] * k01 + bg.r[i11] * k11;
+        const lg = bg.g[i00] * k00 + bg.g[i10] * k10 + bg.g[i01] * k01 + bg.g[i11] * k11;
+        const lb = bg.b[i00] * k00 + bg.b[i10] * k10 + bg.b[i01] * k01 + bg.b[i11] * k11;
+        const i = y * w + x, p = i * 4;
+        const nr = clamp(rgba[p] / lr, 0, 1.35);
+        const ng = clamp(rgba[p + 1] / lg, 0, 1.35);
+        const nb = clamp(rgba[p + 2] / lb, 0, 1.35);
+        const nl = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+        fR[i] = nr; fG[i] = ng; fB[i] = nb; fL[i] = nl;
+        rowSum += nl;
+        satL[sCur + x + 1] = satL[sPrev + x + 1] + rowSum;
       }
     }
-    applyUnsharpMaskLight(rgba, w, h, 0.25);
+
+    // Pass 1.5: Fine local Retinex paper roof (removes steep edge/curl shadows while keeping bold ink solid dark)
+    const fcell = Math.max(12, Math.round(Math.min(w, h) / 36));
+    const fgw = Math.max(6, Math.ceil(w / fcell)), fgh = Math.max(6, Math.ceil(h / fcell));
+    const roof = new Float32Array(fgw * fgh);
+    const fstep = fcell >= 20 ? 3 : 2;
+    for (let gy = 0; gy < fgh; gy++) {
+      const y0 = gy * fcell, y1 = Math.min(h, y0 + fcell);
+      for (let gx = 0; gx < fgw; gx++) {
+        const x0 = gx * fcell, x1 = Math.min(w, x0 + fcell);
+        const vals = [];
+        for (let y = y0; y < y1; y += fstep) {
+          for (let x = x0; x < x1; x += fstep) vals.push(fL[y * w + x]);
+        }
+        vals.sort((a, b) => a - b);
+        const p90 = vals.length ? vals[Math.floor(vals.length * 0.90)] : 1.0;
+        roof[gy * fgw + gx] = clamp(p90, 0.50, 1.0);
+      }
+    }
+    const roofS = new Float32Array(fgw * fgh);
+    for (let gy = 0; gy < fgh; gy++) {
+      for (let gx = 0; gx < fgw; gx++) {
+        let s = 0, c = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            s += roof[clamp(gy + dy, 0, fgh - 1) * fgw + clamp(gx + dx, 0, fgw - 1)];
+            c++;
+          }
+        }
+        roofS[gy * fgw + gx] = s / c;
+      }
+    }
+
+    // Pass 2: High-pass ruled-line separation + warm-stain removal + CamScanner color boost
+    const rHP = Math.max(5, Math.min(11, Math.round(Math.min(w, h) / 110)));
+    for (let y = 0; y < h; y++) {
+      const y1 = Math.max(0, y - rHP), y2 = Math.min(h - 1, y + rHP);
+      const sY1 = y1 * stride, sY2 = (y2 + 1) * stride, hB = y2 - y1 + 1;
+      const fyf = clamp((y + 0.5) / fcell - 0.5, 0, fgh - 1);
+      const fg0 = fyf | 0, fg1 = Math.min(fgh - 1, fg0 + 1), ffy = fyf - fg0;
+      for (let x = 0; x < w; x++) {
+        const x1 = Math.max(0, x - rHP), x2 = Math.min(w - 1, x + rHP);
+        const localMean = (satL[sY2 + x2 + 1] - satL[sY1 + x2 + 1] - satL[sY2 + x1] + satL[sY1 + x1]) / ((x2 - x1 + 1) * hB);
+        const fxf = clamp((x + 0.5) / fcell - 0.5, 0, fgw - 1);
+        const fx0 = fxf | 0, fx1 = Math.min(fgw - 1, fx0 + 1), ffx = fxf - fx0;
+        const localRoof =
+          roofS[fg0 * fgw + fx0] * (1 - ffx) * (1 - ffy) +
+          roofS[fg0 * fgw + fx1] * ffx * (1 - ffy) +
+          roofS[fg1 * fgw + fx0] * (1 - ffx) * ffy +
+          roofS[fg1 * fgw + fx1] * ffx * ffy;
+
+        const i = y * w + x, p = i * 4;
+        const gain = localRoof < 0.90 ? clamp(0.95 / localRoof, 1.0, 1.65) : 1.0;
+        const nr = clamp(fR[i] * gain, 0, 1.35);
+        const ng = clamp(fG[i] * gain, 0, 1.35);
+        const nb = clamp(fB[i] * gain, 0, 1.35);
+        const nl = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+        const ch = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+        const hpDiff = (localMean * gain) - nl;
+        const isWarmLowContrast = (nb - nr < 0.04) && (nl >= 0.78) && (hpDiff < 0.04);
+        const isColor = !isWarmLowContrast && ((nb - nr >= 0.11) || (ch >= 0.115 && (nl < 0.72 || hpDiff >= 0.042)));
+
+        let oR, oG, oB;
+        if (isColor) {
+          oR = nr >= 0.94 ? 1 : (nr <= 0.10 ? 0 : Math.pow((nr - 0.10) / 0.84, 1.40));
+          oG = ng >= 0.94 ? 1 : (ng <= 0.10 ? 0 : Math.pow((ng - 0.10) / 0.84, 1.40));
+          oB = nb >= 0.94 ? 1 : (nb <= 0.10 ? 0 : Math.pow((nb - 0.10) / 0.84, 1.40));
+        } else {
+          oR = nr >= 0.86 ? 1 : (nr <= 0.14 ? 0.04 : 0.04 + 0.96 * Math.pow((nr - 0.14) / 0.72, 1.38));
+          oG = ng >= 0.86 ? 1 : (ng <= 0.14 ? 0.04 : 0.04 + 0.96 * Math.pow((ng - 0.14) / 0.72, 1.38));
+          oB = nb >= 0.86 ? 1 : (nb <= 0.14 ? 0.04 : 0.04 + 0.96 * Math.pow((nb - 0.14) / 0.72, 1.38));
+          if ((nl >= 0.72 && hpDiff < 0.038) || isWarmLowContrast) {
+            const strength = isWarmLowContrast
+              ? clamp((nl - 0.78) / 0.08, 0, 1) * clamp(1 - hpDiff / 0.04, 0, 1)
+              : clamp((nl - 0.72) / 0.11, 0, 1) * clamp(1 - Math.max(0, hpDiff - 0.008) / 0.030, 0, 1);
+            const s = strength * strength * (3 - 2 * strength);
+            oR += (1 - oR) * s;
+            oG += (1 - oG) * s;
+            oB += (1 - oB) * s;
+          }
+        }
+
+        const oL = 0.299 * oR + 0.587 * oG + 0.114 * oB;
+        const satBoost = isColor ? 1.54 : 1.02;
+        oR = clamp(oL + (oR - oL) * satBoost, 0, 1);
+        oG = clamp(oL + (oG - oL) * satBoost, 0, 1);
+        oB = clamp(oL + (oB - oL) * satBoost, 0, 1);
+
+        rgba[p] = (oR * 255 + 0.5) | 0;
+        rgba[p + 1] = (oG * 255 + 0.5) | 0;
+        rgba[p + 2] = (oB * 255 + 0.5) | 0;
+      }
+    }
+    applyUnsharpMaskLight(rgba, w, h, 0.22);
   }
 
   function applyPrintReadyFilter(ctx, w, h, mode) {
@@ -4158,7 +4244,7 @@ function applyInkSuppress(ctx, w, h) {
   ctx.putImageData(imgData, 0, 0);
 }
 async function processPage(page, maxDim, opts) {
-  const img = await loadPageSourceImg(page);
+  const img = await loadPageSourceImg(page, Boolean(opts && opts.useOrigSrc));
   const rot = ((Number(page.rotation) || 0) % 360 + 360) % 360;
   const swap = (rot === 90 || rot === 270);
   const rotW = swap ? img.naturalHeight : img.naturalWidth;
@@ -5318,6 +5404,7 @@ if ($("#cropReset")) {
 if ($("#btnResetAll")) {
   $("#btnResetAll").onclick = () => {
     if (!editDraft) return;
+    if (editDraft.origSrcId) { editDraft.srcId = editDraft.origSrcId; delete editDraft.src; }
     editDraft.filter = "original";
     editDraft.brightness = 0;
     editDraft.contrast = 0;
@@ -5877,162 +5964,467 @@ if ($("#btnEnhanceAll")) {
     };
   }
 
-  // Upgraded color-aware CamScanner border/quad detector:
-  // Handles dark desk, brown dirt/ground, light beige desk, AND spiral bindings
-  // WITHOUT relying on brightness alone or ever clipping bottom text lines.
+  // CamScanner-style Connected Cool-Paper SheetMask + Crease Barrier + Line-Lock Quad Detector
   function detectPaperQuadFromRGB(w, h, rgb, stride) {
     stride = stride || 4;
     const n = w * h;
-    if (n < 1600 || w < 48 || h < 48) return null;
+    if (n < 2300 || w < 48 || h < 48) return null;
     const luma = new Float32Array(n);
-    const chroma = new Float32Array(n);
+    const br = new Float32Array(n);
+    const rg = new Float32Array(n);
+    const sat = new Float32Array(n);
     for (let i = 0; i < n; i++) {
-      const j = i * stride;
-      const r = rgb[j], g = rgb[j + 1], b = rgb[j + 2];
+      const p = i * stride;
+      const r = rgb[p], g = rgb[p + 1], b = rgb[p + 2];
       luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
-      chroma[i] = Math.max(r, g, b) - Math.min(r, g, b);
+      br[i] = b - r;
+      rg[i] = r - g;
+      sat[i] = Math.max(r, g, b) - Math.min(r, g, b);
     }
-    const med = arr => {
-      if (!arr.length) return 0;
-      const s = arr.slice().sort((a, b) => a - b);
-      return s[s.length >> 1];
+
+    const isUniformRow = (y, x0, x1) => {
+      let mn = 255, mx = 0;
+      for (let x = x0; x <= x1; x += 4) { const v = luma[y * w + x]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      return mx - mn < 6 && (mn > 228 || mx < 22);
     };
-    const cR = [], cG = [], cB = [], cL = [], cC = [];
-    for (let y = Math.floor(h * 0.25); y < Math.floor(h * 0.75); y += 3) {
-      for (let x = Math.floor(w * 0.25); x < Math.floor(w * 0.75); x += 3) {
-        const i = y * w + x, j = i * stride;
-        if (luma[i] > 105) {
-          cR.push(rgb[j]); cG.push(rgb[j + 1]); cB.push(rgb[j + 2]);
-          cL.push(luma[i]); cC.push(chroma[i]);
+    const isUniformCol = (x, y0, y1) => {
+      let mn = 255, mx = 0;
+      for (let y = y0; y <= y1; y += 4) { const v = luma[y * w + x]; if (v < mn) mn = v; if (v > mx) mx = v; }
+      return mx - mn < 6 && (mn > 228 || mx < 22);
+    };
+    let vx0 = 0, vx1 = w - 1, vy0 = 0, vy1 = h - 1;
+    while (vy0 < Math.floor(h * 0.25) && isUniformRow(vy0, 0, w - 1)) vy0++;
+    while (vy1 > Math.floor(h * 0.75) && isUniformRow(vy1, 0, w - 1)) vy1--;
+    while (vx0 < Math.floor(w * 0.25) && isUniformCol(vx0, vy0, vy1)) vx0++;
+    while (vx1 > Math.floor(w * 0.75) && isUniformCol(vx1, vy0, vy1)) vx1--;
+    if (vx1 - vx0 < w * 0.3) { vx0 = 0; vx1 = w - 1; }
+    if (vy1 - vy0 < h * 0.3) { vy0 = 0; vy1 = h - 1; }
+    const vw = vx1 - vx0 + 1, vh = vy1 - vy0 + 1;
+
+    const tilePs = [];
+    for (let ty = 0; ty < 5; ty++) {
+      for (let tx = 0; tx < 5; tx++) {
+        const xStart = Math.round(vx0 + vw * (0.20 + tx * 0.12));
+        const yStart = Math.round(vy0 + vh * (0.28 + ty * 0.088));
+        const xEnd = Math.min(vx1, xStart + Math.max(8, Math.round(vw * 0.10)));
+        const yEnd = Math.min(vy1, yStart + Math.max(8, Math.round(vh * 0.08)));
+        const px = [];
+        for (let y = yStart; y <= yEnd; y += 2) {
+          for (let x = xStart; x <= xEnd; x += 2) {
+            const i = y * w + x;
+            if (sat[i] < 50) px.push({ l: luma[i], br: br[i], rg: rg[i], s: sat[i] });
+          }
+        }
+        if (px.length >= 6) {
+          px.sort((a, b) => a.l - b.l);
+          tilePs.push(px[Math.floor(px.length * 0.80)]);
         }
       }
     }
-    if (cL.length < 40) return null;
-    cL.sort((a, b) => a - b); cR.sort((a, b) => a - b); cG.sort((a, b) => a - b); cB.sort((a, b) => a - b); cC.sort((a, b) => a - b);
-    const pIdx = Math.min(cL.length - 1, Math.floor(cL.length * 0.72));
-    const pR = cR[pIdx], pG = cG[pIdx], pB = cB[pIdx], pL = cL[pIdx], pC = cC[Math.floor(cC.length * 0.5)];
-    if (pL < 130) return null;
+    if (!tilePs.length) return null;
+    const medOf = arr => { const s = arr.slice().sort((a, b) => a - b); return s[s.length >> 1]; };
+    const pL = medOf(tilePs.map(p => p.l));
+    if (pL < 110) return null;
+    const pBR = medOf(tilePs.map(p => p.br));
+    const pRG = medOf(tilePs.map(p => p.rg));
+    const pSat = medOf(tilePs.map(p => p.s));
 
-    const isPaper = i => {
-      const j = i * stride;
-      const dr = rgb[j] - pR, dg = rgb[j + 1] - pG, db = rgb[j + 2] - pB;
-      const dist = Math.sqrt(dr * dr + dg * dg + db * db);
-      return dist <= 46 && (pL - luma[i]) <= 44 && (chroma[i] - pC) <= 24;
+    const isSamePaper = idx => {
+      const L = luma[idx];
+      const dBR = Math.abs(br[idx] - pBR);
+      const dRG = Math.abs(rg[idx] - pRG);
+      if (dBR > 18 || dRG > 15 || sat[idx] > Math.max(42, pSat + 22)) return false;
+      const minL = dBR <= 11 ? Math.max(66, pL * 0.44) : Math.max(76, pL * 0.56);
+      return L >= minL;
     };
-    const rgbDist = (i, r0, g0, b0) => {
-      const j = i * stride;
-      const dr = rgb[j] - r0, dg = rgb[j + 1] - g0, db = rgb[j + 2] - b0;
-      return Math.sqrt(dr * dr + dg * dg + db * db);
+
+    const lumaS = new Float32Array(n);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let s = 0, c = 0;
+        for (let oy = -1; oy <= 1; oy++) {
+          const yy = y + oy;
+          if (yy < 0 || yy >= h) continue;
+          for (let ox = -1; ox <= 1; ox++) {
+            const xx = x + ox;
+            if (xx < 0 || xx >= w) continue;
+            s += luma[yy * w + xx]; c++;
+          }
+        }
+        lumaS[y * w + x] = s / c;
+      }
+    }
+
+    const paperMask = new Uint8Array(n);
+    for (let y = vy0; y <= vy1; y++) {
+      for (let x = vx0; x <= vx1; x++) {
+        const i = y * w + x;
+        if (isSamePaper(i)) paperMask[i] = 1;
+      }
+    }
+
+    const creaseMask = new Uint8Array(n);
+    const edgeBandY = Math.round(vh * 0.12);
+    for (let y = vy0 + 2; y <= vy1 - 2; y++) {
+      if (y > vy0 + edgeBandY && y < vy1 - edgeBandY) continue;
+      let contig = 0, maxContig = 0, valleyCount = 0;
+      for (let x = Math.round(vx0 + vw * 0.18); x <= Math.round(vx0 + vw * 0.82); x++) {
+        const i = y * w + x;
+        if (lumaS[i] < pL * 0.56 && sat[i] < 26) {
+          valleyCount++;
+          if (++contig > maxContig) maxContig = contig;
+        } else {
+          contig = 0;
+        }
+      }
+      if (maxContig >= Math.max(8, Math.round(vw * 0.04)) && valleyCount >= vw * 0.24) {
+        for (let x = vx0; x <= vx1; x++) {
+          if (lumaS[y * w + x] < pL * 0.72 && sat[y * w + x] < 30) creaseMask[y * w + x] = 1;
+        }
+      }
+    }
+
+    const closedPaper = new Uint8Array(n);
+    const gapR = Math.max(7, Math.round(Math.min(vw, vh) * 0.022));
+    const tmpD = new Uint8Array(n);
+    for (let y = vy0; y <= vy1; y++) {
+      for (let x = vx0; x <= vx1; x++) {
+        if (creaseMask[y * w + x]) continue;
+        let hit = 0;
+        for (let k = -gapR; k <= gapR; k++) {
+          const xx = x + k;
+          if (xx >= vx0 && xx <= vx1 && paperMask[y * w + xx]) { hit = 1; break; }
+        }
+        tmpD[y * w + x] = hit;
+      }
+    }
+    const dil = new Uint8Array(n);
+    for (let y = vy0; y <= vy1; y++) {
+      for (let x = vx0; x <= vx1; x++) {
+        if (creaseMask[y * w + x]) continue;
+        let hit = 0;
+        for (let k = -gapR; k <= gapR; k++) {
+          const yy = y + k;
+          if (yy >= vy0 && yy <= vy1 && tmpD[yy * w + x]) { hit = 1; break; }
+        }
+        dil[y * w + x] = hit;
+      }
+    }
+    const tmpE = new Uint8Array(n);
+    const er = gapR;
+    for (let y = vy0; y <= vy1; y++) {
+      for (let x = vx0; x <= vx1; x++) {
+        let ok = 1;
+        for (let k = -er; k <= er; k++) {
+          const xx = clamp(x + k, vx0, vx1);
+          if (!dil[y * w + xx]) { ok = 0; break; }
+        }
+        tmpE[y * w + x] = ok;
+      }
+    }
+    for (let y = vy0; y <= vy1; y++) {
+      for (let x = vx0; x <= vx1; x++) {
+        let ok = 1;
+        for (let k = -er; k <= er; k++) {
+          const yy = clamp(y + k, vy0, vy1);
+          if (!tmpE[yy * w + x]) { ok = 0; break; }
+        }
+        closedPaper[y * w + x] = ok;
+      }
+    }
+
+    const sheetMask = new Uint8Array(n);
+    const queue = new Int32Array(n);
+    let qh = 0, qt = 0;
+    for (let y = Math.round(vy0 + vh * 0.35); y <= Math.round(vy0 + vh * 0.65); y += 6) {
+      for (let x = Math.round(vx0 + vw * 0.30); x <= Math.round(vx0 + vw * 0.70); x += 6) {
+        const idx = y * w + x;
+        if (closedPaper[idx] && !sheetMask[idx]) { sheetMask[idx] = 1; queue[qt++] = idx; }
+      }
+    }
+    if (!qt) return null;
+    while (qh < qt) {
+      const idx = queue[qh++];
+      const x = idx % w, y = (idx / w) | 0;
+      if (x > vx0 && !sheetMask[idx - 1] && closedPaper[idx - 1]) { sheetMask[idx - 1] = 1; queue[qt++] = idx - 1; }
+      if (x < vx1 && !sheetMask[idx + 1] && closedPaper[idx + 1]) { sheetMask[idx + 1] = 1; queue[qt++] = idx + 1; }
+      if (y > vy0 && !sheetMask[idx - w] && closedPaper[idx - w]) { sheetMask[idx - w] = 1; queue[qt++] = idx - w; }
+      if (y < vy1 && !sheetMask[idx + w] && closedPaper[idx + w]) { sheetMask[idx + w] = 1; queue[qt++] = idx + w; }
+    }
+
+    const cxMid = Math.round(vx0 + vw * 0.50);
+    const cyMid = Math.round(vy0 + vh * 0.50);
+
+    const traceSideEnvelope = side => {
+      const isH = (side === "top" || side === "bot");
+      const dir = (side === "top" || side === "lft") ? -1 : 1;
+      const outerA = isH ? Math.round(vx0 + vw * 0.12) : Math.round(vy0 + vh * 0.10);
+      const outerB = isH ? Math.round(vx0 + vw * 0.88) : Math.round(vy0 + vh * 0.86);
+      const innerStart = isH ? cyMid : cxMid;
+      const innerBound = side === "top" ? vy0 : side === "bot" ? vy1 : side === "lft" ? vx0 : vx1;
+      const samples = 44;
+      const pts = [];
+      let frameTouches = 0;
+
+      for (let s = 0; s < samples; s++) {
+        const u = Math.round(outerA + (outerB - outerA) * s / (samples - 1));
+        let outerHit = -1;
+        const stepIn = -dir;
+        for (let v = innerBound; stepIn > 0 ? v <= innerStart : v >= innerStart; v += stepIn) {
+          const idx = isH ? v * w + u : u * w + v;
+          if (sheetMask[idx]) {
+            let run = 0;
+            for (let r = 0; r < 6; r++) {
+              const rv = v + stepIn * r;
+              if (isH ? (rv < vy0 || rv > vy1) : (rv < vx0 || rv > vx1)) break;
+              if (sheetMask[isH ? rv * w + u : u * w + rv]) run++;
+            }
+            if (run >= 5) { outerHit = v; break; }
+          }
+        }
+        if (outerHit < 0) continue;
+
+        if (Math.abs(outerHit - innerBound) <= 2) {
+          frameTouches++;
+          pts.push(isH ? { x: u, y: outerHit, touched: true } : { x: outerHit, y: u, touched: true });
+          continue;
+        }
+
+        let trueOuter = outerHit;
+        const maxWalk = Math.max(18, Math.round((isH ? vh : vw) * 0.062));
+        let nonPaperRun = 0, barrierCount = 0;
+        for (let step = 1; step <= maxWalk; step++) {
+          const vv = outerHit + dir * step;
+          if (dir < 0 ? vv < innerBound : vv > innerBound) { trueOuter = innerBound; break; }
+          const tidx = isH ? vv * w + u : u * w + vv;
+          const dBR = Math.abs(br[tidx] - pBR);
+          const isForeignMaterial = dBR > 24 || Math.abs(rg[tidx] - pRG) > 20;
+          if (creaseMask[tidx]) break;
+          if (isForeignMaterial && !paperMask[tidx] && sat[tidx] < 65 && luma[tidx] > 60) {
+            if (++barrierCount >= 3) break;
+          } else if (luma[tidx] < pL * 0.34) {
+            if (++nonPaperRun >= 8) break;
+          } else if (paperMask[tidx] || (dBR <= 23 && luma[tidx] >= 48 && sat[tidx] < 38)) {
+            trueOuter = vv;
+            nonPaperRun = 0;
+            barrierCount = 0;
+          }
+        }
+
+        if (Math.abs(trueOuter - innerBound) <= 1) {
+          frameTouches++;
+          pts.push(isH ? { x: u, y: innerBound, touched: true } : { x: innerBound, y: u, touched: true });
+          continue;
+        }
+
+        let bestV = trueOuter, bestScore = -1e9;
+        const lo = isH ? Math.max(vy0, dir < 0 ? trueOuter - 4 : trueOuter - 1) : Math.max(vx0, dir < 0 ? trueOuter - 4 : trueOuter - 1);
+        const hi = isH ? Math.min(vy1, dir < 0 ? trueOuter + 1 : trueOuter + 4) : Math.min(vx1, dir < 0 ? trueOuter + 1 : trueOuter + 4);
+        for (let tv = lo; tv <= hi; tv++) {
+          const pv = clamp(tv - dir * 2, isH ? vy0 : vx0, isH ? vy1 : vx1);
+          const nv = clamp(tv + dir * 2, isH ? vy0 : vx0, isH ? vy1 : vx1);
+          const pidx = isH ? pv * w + u : u * w + pv;
+          const nidx = isH ? nv * w + u : u * w + nv;
+          const tidx = isH ? tv * w + u : u * w + tv;
+          const scVal = (lumaS[pidx] - lumaS[nidx]) + Math.abs(br[pidx] - br[nidx]) * 1.4 + (lumaS[pidx] - lumaS[tidx]) * 0.4 + (paperMask[tidx] ? 3 : 0);
+          if (scVal > bestScore) { bestScore = scVal; bestV = tv; }
+        }
+        pts.push(isH ? { x: u, y: bestV, touched: false } : { x: bestV, y: u, touched: false });
+      }
+
+      const active = pts.filter(p => !p.touched);
+      if ((frameTouches >= samples * 0.72 && active.length < 7) || pts.length < 4) {
+        return isH ? { a: 0, b: 1, c: -innerBound, frame: true } : { a: 1, b: 0, c: -innerBound, frame: true };
+      }
+
+      const pool = active.length >= 6 ? active : pts;
+      let bestInliers = [], bestErr = 1e9, bestLine = null;
+      const minSep = (isH ? vw : vh) * 0.28;
+      for (let i = 0; i < pool.length; i++) {
+        for (let j = i + 2; j < pool.length; j++) {
+          const p1 = pool[i], p2 = pool[j];
+          const len = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+          if (len < minSep) continue;
+          const a = -(p2.y - p1.y) / len, b = (p2.x - p1.x) / len, c = -(a * p1.x + b * p1.y);
+          if ((isH ? Math.abs(b) : Math.abs(a)) < 0.92) continue;
+          const inl = [];
+          let err = 0;
+          for (const p of pool) {
+            const d = Math.abs(a * p.x + b * p.y + c);
+            if (d <= 3.5) { inl.push(p); err += d; }
+          }
+          if (inl.length > bestInliers.length || (inl.length === bestInliers.length && err < bestErr)) {
+            bestInliers = inl; bestErr = err; bestLine = { a, b, c };
+          }
+        }
+      }
+      if (!bestLine || bestInliers.length < 3) {
+        const vals = pool.map(p => isH ? p.y : p.x).sort((a, b) => a - b);
+        const med = vals[vals.length >> 1];
+        return isH ? { a: 0, b: 1, c: -med } : { a: 1, b: 0, c: -med };
+      }
+      let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0, m = bestInliers.length;
+      for (const p of bestInliers) { sx += p.x; sy += p.y; }
+      const mx = sx / m, my = sy / m;
+      for (const p of bestInliers) { const dx = p.x - mx, dy = p.y - my; sxx += dx * dx; sxy += dx * dy; syy += dy * dy; }
+      if (isH) {
+        const slope = sxx > 1e-6 ? sxy / sxx : 0;
+        const a = -slope, b = 1, norm = Math.hypot(a, b), na = a / norm, nb = b / norm;
+        return { a: na, b: nb, c: -(na * mx + nb * my) };
+      } else {
+        const slope = syy > 1e-6 ? sxy / syy : 0;
+        const a = 1, b = -slope, norm = Math.hypot(a, b), na = a / norm, nb = b / norm;
+        return { a: na, b: nb, c: -(na * mx + nb * my) };
+      }
     };
-    const fitLineRobust = samples => {
-      if (samples.length < 6) return null;
-      const fit = pts => {
-        let sx = 0, sy = 0, sxx = 0, sxy = 0;
-        for (const [x, y] of pts) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
-        const den = pts.length * sxx - sx * sx;
-        if (Math.abs(den) < 1e-6) return { a: sy / pts.length, b: 0 };
-        const b = (pts.length * sxy - sx * sy) / den;
-        return { a: (sy - b * sx) / pts.length, b };
+
+    let Ltop = traceSideEnvelope("top");
+    let Lbot = traceSideEnvelope("bot");
+    let Llft = traceSideEnvelope("lft");
+    let Lrgt = traceSideEnvelope("rgt");
+
+    const topAtMid = -(Ltop.c + Ltop.a * cxMid) / (Ltop.b || 1);
+    const botAtMid = -(Lbot.c + Lbot.a * cxMid) / (Lbot.b || 1);
+    const sheetSpanY = Math.max(20, botAtMid - topAtMid);
+
+    const detectSpiralColumn = isRight => {
+      const scanDepth = Math.round(vw * 0.13);
+      const yA = clamp(Math.round(topAtMid + sheetSpanY * 0.12), vy0, vy1);
+      const yB = clamp(Math.round(botAtMid - sheetSpanY * 0.12), vy0, vy1);
+      if (yB - yA < 30) return null;
+      const colStats = x => {
+        let tr = 0, ind = false, dk = 0;
+        for (let y = yA; y < yB; y += 2) {
+          const isD = luma[y * w + x] < pL * 0.72;
+          if (isD) dk++;
+          if (isD && !ind) { tr++; ind = true; }
+          else if (!isD) ind = false;
+        }
+        return { tr, dkFrac: dk / Math.max(1, (yB - yA) / 2) };
       };
-      let ln = fit(samples);
-      const eMed = Math.max(1.5, med(samples.map(([x, y]) => Math.abs(y - (ln.a + ln.b * x)))));
-      const inliers = samples.filter(([x, y]) => Math.abs(y - (ln.a + ln.b * x)) <= eMed * 2.5 + 2.5);
-      if (inliers.length >= 6) ln = fit(inliers);
-      if (Math.abs(ln.b) > 0.42) return null;
-      return { a: ln.a, b: ln.b, inliers: inliers.length };
-    };
-
-    const scanBorder = (isHoriz, fromStart) => {
-      const outerLen = isHoriz ? w : h;
-      const innerLen = isHoriz ? h : w;
-      const maxScan = Math.floor(innerLen * 0.25);
-      const pts = [], outDiffs = [], stripNonPaper = [];
-      let nonZero = 0;
-      const numSamples = 19;
-      for (let s = 0; s < numSamples; s++) {
-        const u = Math.round(outerLen * (0.06 + 0.88 * s / (numSamples - 1)));
-        let found = 0, paperRun = 0;
-        for (let d = 0; d < maxScan; d++) {
-          const v = fromStart ? d : (innerLen - 1 - d);
-          const x = isHoriz ? u : v;
-          const y = isHoriz ? v : u;
-          if (isPaper(y * w + x)) {
-            if (++paperRun >= 6) { found = Math.max(0, d - 5); break; }
-          } else {
-            paperRun = 0;
-          }
-        }
-        if (found >= 2) {
-          nonZero++;
-          const vOut = fromStart ? Math.max(0, found - 2) : Math.min(innerLen - 1, innerLen - 1 - found + 2);
-          const vIn = fromStart ? Math.min(innerLen - 1, found + 4) : Math.max(0, innerLen - 1 - found - 4);
-          const iOut = isHoriz ? vOut * w + u : u * w + vOut;
-          const iIn = isHoriz ? vIn * w + u : u * w + vIn;
-          const jIn = iIn * stride;
-          outDiffs.push(rgbDist(iOut, rgb[jIn], rgb[jIn + 1], rgb[jIn + 2]));
-          let np = 0;
-          for (let d = 0; d < found; d++) {
-            const v = fromStart ? d : (innerLen - 1 - d);
-            const idx = isHoriz ? v * w + u : u * w + v;
-            if (!isPaper(idx)) np++;
-          }
-          stripNonPaper.push(np / found);
-        }
-        pts.push([u, fromStart ? found : (innerLen - 1 - found)]);
+      let outerNotchCols = 0;
+      const startD = Math.max(2, Math.round(vw * 0.01));
+      const checkOuterTo = Math.min(scanDepth, Math.round(vw * 0.06));
+      for (let d = startD; d <= checkOuterTo; d++) {
+        const x = isRight ? (vx1 - d) : (vx0 + d);
+        const st = colStats(x);
+        if (st.tr >= 7 && st.dkFrac >= 0.05 && st.dkFrac <= 0.65) outerNotchCols++;
       }
-      if (nonZero < 7) return { active: false, a: fromStart ? 0 : innerLen - 1, b: 0 };
-      const medDiff = med(outDiffs);
-      const medNp = med(stripNonPaper);
-      if (medDiff < 30 || medNp < 0.78) return { active: false, a: fromStart ? 0 : innerLen - 1, b: 0 };
-      const ln = fitLineRobust(pts);
-      if (!ln || ln.inliers < 8) return { active: false, a: fromStart ? 0 : innerLen - 1, b: 0 };
-      return { active: true, a: ln.a, b: ln.b, inliers: ln.inliers, medDiff: Math.round(medDiff) };
+      if (outerNotchCols < 3) return null;
+      let seenLastNotchX = null;
+      for (let d = startD; d <= scanDepth; d++) {
+        const x = isRight ? (vx1 - d) : (vx0 + d);
+        const st = colStats(x);
+        if (st.tr >= 6 && st.dkFrac >= 0.025) seenLastNotchX = x;
+        else if (seenLastNotchX !== null && st.tr <= 2 && st.dkFrac < 0.015) {
+          return isRight ? Math.max(vx0, x - 2) : Math.min(vx1, x + 2);
+        }
+      }
+      return null;
     };
 
-    const topE = scanBorder(true, true);
-    const botE = scanBorder(true, false);
-    const leftE = scanBorder(false, true);
-    const rightE = scanBorder(false, false);
+    const rgtAtMid = -(Lrgt.c + Lrgt.b * cyMid) / (Lrgt.a || 1);
+    if (Lrgt.frame || rgtAtMid >= vx1 - vw * 0.12) {
+      const sx = detectSpiralColumn(true);
+      if (sx !== null) Lrgt = { a: 1, b: 0, c: -sx };
+    }
+    const lftAtMid = -(Llft.c + Llft.b * cyMid) / (Llft.a || 1);
+    if (Llft.frame || lftAtMid <= vx0 + vw * 0.12) {
+      const sx = detectSpiralColumn(false);
+      if (sx !== null) Llft = { a: 1, b: 0, c: -sx };
+    }
 
-    const activeCount = [topE.active, botE.active, leftE.active, rightE.active].filter(Boolean).length;
-    if (!activeCount) return null;
-
-    const inter = (horiz, vert) => {
-      const den = 1 - horiz.b * vert.b;
-      if (Math.abs(den) < 1e-4) return { x: vert.a, y: horiz.a };
-      const x = (vert.a + vert.b * horiz.a) / den;
-      return { x, y: horiz.a + horiz.b * x };
+    const trimEdgeTintLine = (L, isTop) => {
+      const dir = isTop ? 1 : -1;
+      const ds = [];
+      for (let s = 0; s < 16; s++) {
+        const x = Math.round(vx0 + vw * (0.15 + 0.70 * s / 15));
+        const yLine = Math.round(-(L.c + L.a * x) / (L.b || 1));
+        let hit = 0;
+        for (let d = 0; d <= 8; d++) {
+          const y = clamp(yLine + dir * d, vy0, vy1);
+          const idx = y * w + x;
+          if (!(Math.abs(br[idx] - pBR) > 22 && luma[idx] > 70)) { hit = d; break; }
+        }
+        ds.push(hit);
+      }
+      ds.sort((a, b) => a - b);
+      const medNeed = ds[Math.floor(ds.length * 0.65)];
+      if (medNeed > 0 && medNeed <= 6) {
+        return { a: L.a, b: L.b, c: L.c - L.b * (dir * medNeed) };
+      }
+      return L;
     };
-    const T = topE.active ? topE : { a: 0, b: 0 };
-    const B = botE.active ? botE : { a: h - 1, b: 0 };
-    const L = leftE.active ? leftE : { a: 0, b: 0 };
-    const R = rightE.active ? rightE : { a: w - 1, b: 0 };
+    Ltop = trimEdgeTintLine(Ltop, true);
 
-    const pts = [inter(T, L), inter(T, R), inter(B, R), inter(B, L)].map(p => ({
-      x: Math.max(0, Math.min(1, p.x / (w - 1))),
-      y: Math.max(0, Math.min(1, p.y / (h - 1)))
-    }));
-    const trimIn = (v, dir) => Math.max(0, Math.min(1, v + dir * 0.006));
-    if (topE.active) { pts[0].y = trimIn(pts[0].y, 1); pts[1].y = trimIn(pts[1].y, 1); }
-    if (botE.active) { pts[2].y = trimIn(pts[2].y, -1); pts[3].y = trimIn(pts[3].y, -1); }
-    if (leftE.active) { pts[0].x = trimIn(pts[0].x, 1); pts[3].x = trimIn(pts[3].x, 1); }
-    if (rightE.active) { pts[1].x = trimIn(pts[1].x, -1); pts[2].x = trimIn(pts[2].x, -1); }
+    const intersect = (L1, L2, fx, fy) => {
+      const det = L1.a * L2.b - L2.a * L1.b;
+      if (Math.abs(det) < 1e-5) return { x: fx / w, y: fy / h };
+      const x = (L1.b * L2.c - L2.b * L1.c) / det;
+      const y = (L2.a * L1.c - L1.a * L2.c) / det;
+      return { x: clamp(x / w, vx0 / w, (vx1 + 1) / w), y: clamp(y / h, vy0 / h, (vy1 + 1) / h) };
+    };
+
+    const pts = [
+      intersect(Ltop, Llft, vx0, vy0),
+      intersect(Ltop, Lrgt, vx1, vy0),
+      intersect(Lbot, Lrgt, vx1, vy1),
+      intersect(Lbot, Llft, vx0, vy1)
+    ];
+
+    const pullCornerHoriz = (corner, isRightCorner, ySign) => {
+      const cx = clamp(Math.round(corner.x * w), vx0, vx1);
+      const cy = clamp(Math.round(corner.y * h + ySign * Math.max(6, vh * 0.04)), vy0, vy1);
+      const step = isRightCorner ? -1 : 1;
+      const scanMax = Math.round(vw * 0.12);
+      let darkestGapX = -1;
+      for (let s = 0; s <= Math.round(vw * 0.06); s++) {
+        const x = cx + step * s;
+        if (x < vx0 || x > vx1) break;
+        const idx = cy * w + x;
+        if (luma[idx] < pL * 0.44 && sat[idx] < 28) { darkestGapX = x; break; }
+      }
+      if (darkestGapX < 0 && paperMask[cy * w + cx]) return corner;
+      const startScanX = darkestGapX >= 0 ? darkestGapX : cx;
+      for (let s = 1; s <= scanMax; s++) {
+        const tx = startScanX + step * s;
+        if (tx < vx0 || tx > vx1) break;
+        const tidx = cy * w + tx;
+        if (paperMask[tidx] && !creaseMask[tidx]) {
+          let ok = 0;
+          for (let k = 0; k < 4; k++) {
+            const kx = clamp(tx + step * k, vx0, vx1);
+            if (paperMask[cy * w + kx]) ok++;
+          }
+          if (ok >= 3 && Math.abs(tx - cx) >= 4) {
+            return { x: clamp(tx / w, vx0 / w, (vx1 + 1) / w), y: corner.y };
+          }
+          break;
+        }
+      }
+      return corner;
+    };
+    pts[0] = pullCornerHoriz(pts[0], false, 1);
+    pts[1] = pullCornerHoriz(pts[1], true, 1);
+    pts[2] = pullCornerHoriz(pts[2], true, -1);
+    pts[3] = pullCornerHoriz(pts[3], false, -1);
 
     const area = Math.abs(pts.reduce((a, p, i) => { const q = pts[(i + 1) % 4]; return a + p.x * q.y - q.x * p.y; }, 0)) / 2;
-    if (area < 0.35 || area > 0.992) return null;
+    if (area < 0.22) return null;
     const maxInset = Math.max(pts[0].x, 1 - pts[1].x, pts[0].y, 1 - pts[2].y, pts[3].x, 1 - pts[2].x, pts[1].y, 1 - pts[3].y);
     const skewTop = Math.abs(Math.atan2(pts[1].y - pts[0].y, pts[1].x - pts[0].x) * 180 / Math.PI);
     const skewBot = Math.abs(Math.atan2(pts[2].y - pts[3].y, pts[2].x - pts[3].x) * 180 / Math.PI);
     const skewDeg = Math.max(skewTop, skewBot);
+    const bgConfirmedSides = [!Ltop.frame, !Lrgt.frame, !Lbot.frame, !Llft.frame].filter(Boolean).length;
     return {
       pts, area: Math.round(area * 1000) / 1000, skewDeg: Math.round(skewDeg * 100) / 100,
-      maxInset: Math.round(maxInset * 1000) / 1000, bgConfirmedSides: activeCount,
-      needsWarp: area < 0.985 || maxInset >= 0.015 || skewDeg >= 1.2
+      maxInset: Math.round(maxInset * 1000) / 1000, bgConfirmedSides,
+      needsWarp: area < 0.990 || maxInset >= 0.012 || skewDeg >= 1.1
     };
   }
 
   async function detectDocumentQuad(page, useOrig) {
-    const cv = await processPage(page, 360, { ignoreCrop: true, forceOriginal: true, useOrigSrc: Boolean(useOrig) });
+    const cv = await processPage(page, 480, { ignoreCrop: true, forceOriginal: true, useOrigSrc: Boolean(useOrig) });
     try {
       const w = cv.width, h = cv.height;
       const data = cv.getContext("2d").getImageData(0, 0, w, h).data;
@@ -6109,6 +6501,13 @@ if ($("#btnAutoCrop")) {
     if (!editDraft) return;
     toast("جارٍ اكتشاف حواف المستند…");
     try {
+      if (editDraft.origSrcId && editDraft.origSrcId !== editDraft.srcId) {
+        editDraft.srcId = editDraft.origSrcId;
+        delete editDraft.src;
+        editDraft.rotation = 0;
+        editDraft.crop = { t: 0, b: 0, r: 0, l: 0 };
+        await refreshPreview();
+      }
       const pts = await detectCornersForPage(editDraft);
       if (!pts) {
         toast("لم أجد حواف واضحة — استخدم إطار القصّ بالسحب اليدوي", true);
@@ -6117,7 +6516,7 @@ if ($("#btnAutoCrop")) {
         positionCropOverlay();
         return;
       }
-      const xs = pts.map(p => p.x), ys = pts.map(p => p.y), m = 0.006;
+      const xs = pts.map(p => p.x), ys = pts.map(p => p.y), m = 0.002;
       editDraft.crop = {
         l: clamp(Math.round((Math.min(...xs) - m) * 100), 0, 45),
         r: clamp(Math.round((1 - Math.max(...xs) - m) * 100), 0, 45),
@@ -6227,8 +6626,7 @@ if ($("#btnApplyPersp")) {
     if (!editDraft || !perspPts) return;
     toast("جارٍ تسوية المنظور…");
     try {
-      const srcPage = editDraft.origSrcId ? Object.assign({}, editDraft, { srcId: editDraft.origSrcId }) : editDraft;
-      const newSrcId = await warpPagePerspective(srcPage, perspPts);
+      const newSrcId = await warpPagePerspective(editDraft, perspPts);
       if (!editDraft.origSrcId) editDraft.origSrcId = editDraft.srcId;
       editCreatedSrcIds.add(newSrcId);
       editDraft.srcId = newSrcId;
@@ -9534,7 +9932,7 @@ function handleToolAction(tool) {
           }
         }catch(e){ p.autoCropFailed=true; }
         try{
-          if(typeof detectDeskewAngle==='function'&&typeof deskewPage==='function'){
+          if(!touched&&typeof detectDeskewAngle==='function'&&typeof deskewPage==='function'){
             const sk=await detectDeskewAngle(p);
             if(sk&&sk.needsDeskew){
               const straightSrc=await deskewPage(p,sk.angle);
@@ -10244,7 +10642,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261228-v15';
+  const APP_VERSION = '20261229-v16';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
