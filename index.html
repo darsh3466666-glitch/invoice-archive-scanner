@@ -4125,7 +4125,7 @@ const zeroCanvas = cv => { if (cv) { try { cv.width = 0; cv.height = 0; } catch 
         const ch = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
         const hpDiff = (localMean * gain) - nl;
         const isWarmLowContrast = (nb - nr < 0.04) && (nl >= 0.78) && (hpDiff < 0.04);
-        const isColor = !isWarmLowContrast && ((nb - nr >= 0.11) || (ch >= 0.115 && (nl < 0.72 || hpDiff >= 0.042)));
+        const isColor = !isWarmLowContrast && ((nb - nr >= 0.11) || (ch >= 0.07 && (nl < 0.90 || hpDiff >= 0.042)));
 
         let oR, oG, oB;
         if (isColor) {
@@ -4140,7 +4140,8 @@ const zeroCanvas = cv => { if (cv) { try { cv.width = 0; cv.height = 0; } catch 
             const strength = isWarmLowContrast
               ? clamp((nl - 0.78) / 0.08, 0, 1) * clamp(1 - hpDiff / 0.04, 0, 1)
               : clamp((nl - 0.72) / 0.11, 0, 1) * clamp(1 - Math.max(0, hpDiff - 0.008) / 0.030, 0, 1);
-            const s = strength * strength * (3 - 2 * strength);
+            const chromaGuard = clamp(1 - ch / 0.10, 0, 1);
+            const s = strength * strength * (3 - 2 * strength) * chromaGuard;
             oR += (1 - oR) * s;
             oG += (1 - oG) * s;
             oB += (1 - oB) * s;
@@ -4148,7 +4149,7 @@ const zeroCanvas = cv => { if (cv) { try { cv.width = 0; cv.height = 0; } catch 
         }
 
         const oL = 0.299 * oR + 0.587 * oG + 0.114 * oB;
-        const satBoost = isColor ? 1.54 : 1.02;
+        const satBoost = isColor ? 1.54 : (ch >= 0.04 ? 1.35 : 1.02);
         oR = clamp(oL + (oR - oL) * satBoost, 0, 1);
         oG = clamp(oL + (oG - oL) * satBoost, 0, 1);
         oB = clamp(oL + (oB - oL) * satBoost, 0, 1);
@@ -9928,7 +9929,7 @@ function handleToolAction(tool) {
               p.srcId=warpedSrc; p.rotation=0; p.crop={t:0,b:0,r:0,l:0}; p.filter='magic'; p.autoCropFailed=false;
               if(typeof invalidatePageThumb==='function')invalidatePageThumb(p.id);
               n++; touched=true;
-            } else { p.autoCropFailed=!q; }
+            } else { p.autoCropFailed=!q; if(!q&&p._quadReason&&typeof toast==='function') toast(quadReasonText(p._quadReason),true); }
           }
         }catch(e){ p.autoCropFailed=true; }
         try{
@@ -10665,7 +10666,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261230-v17';
+  const APP_VERSION = '20261230-v18';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
@@ -11237,7 +11238,7 @@ function handleToolAction(tool) {
 </script>
 <script>
 /* =====================================================================
-   تحسينات الدفعات الأربع فوق v16 — 2026-12-30 (v17)
+   تحسينات الدفعات الأربع فوق v16 وإصلاح التسوية التلقائية — 2026-12-30 (v18)
    1) DocQuadNet-256 (MakeACopy, Apache-2.0) لكشف زوايا الورقة،
       الأوزان الرسمية NCNN حُوّلت إلى ONNX وتحقّق تطابق المخرجات.
    2) OpenCV.js (Apache-2.0) لتقويم المنظور وإزالة الظل في Worker.
@@ -11250,7 +11251,7 @@ function handleToolAction(tool) {
 var vendorBase;
 try { vendorBase = new URL('vendor/', location.href).href; } catch(e){ vendorBase = 'vendor/'; }
 /* تخزين صريح لملفات vendor من الصفحة: طلبات Worker الكبيرة لا تُخزَّن دائمًا */
-var VENDOR_CACHE='invoice-archive-v17-20261230-4batches';
+var VENDOR_CACHE='invoice-archive-v18-20261230-autowarp';
 var vendorCached={};
 function cacheVendorFiles(list){
  if(!window.caches||!window.fetch) return Promise.resolve();
@@ -11400,9 +11401,9 @@ var opencvCall=makeWorker('opencv-worker.js');
 
 /* ---------- الدفعة 1: DocQuadNet-256 ---------- */
 function sigmoid(x){ return 1/(1+Math.exp(-x)); }
-function quadGate(pts,confs){
+function quadGate(pts,confs,minConf){
  if(!pts||pts.length!==4) return false;
- if(Math.min.apply(null,confs)<0.35) return false;
+ if(Math.min.apply(null,confs)<(minConf==null?0.35:minConf)) return false;
  var area=0,i;
  for(i=0;i<4;i++){ var q=pts[(i+1)%4]; area+=pts[i].x*q.y-q.x*pts[i].y; }
  area=Math.abs(area)/2;
@@ -11453,7 +11454,7 @@ async function modelCorners(page){
    confs.push(sigmoid(best));
    pts.push({x:(gx*4-ox)/nw, y:(gy*4-oy)/nh});
  }
- if(!quadGate(pts,confs)) return null;
+ if(!quadGate(pts,confs,0.15)){ page._modelReason=(Math.min.apply(null,confs)<0.15)?'low-confidence':'geometry'; return null; }
  /* اتفاق القناع مع الإطار */
  try{
    var inter=0,union=0;
@@ -11467,13 +11468,15 @@ async function modelCorners(page){
      var inMask=mask[gy2*64+gx2]>0;
      if(inside&&inMask)inter++; if(inside||inMask)union++;
    }
-   if(union&&inter/union<0.35) return null;
+   var iou=union?inter/union:0;
+   if(iou<0.35){ page._modelReason='mask'; return null; }
+   if(Math.min.apply(null,confs)<0.35&&iou<0.50){ page._modelReason='low-confidence'; return null; }
  }catch(e){}
  /* هامش أمان حول الإطار حتى لا يُقطع رقم قرب الحافة */
  var cx=0,cy=0; pts.forEach(function(p){cx+=p.x/4;cy+=p.y/4});
  pts=pts.map(function(p){
-   return {x:Math.min(1,Math.max(0,cx+(p.x-cx)*1.018)),
-           y:Math.min(1,Math.max(0,cy+(p.y-cy)*1.018))};
+   return {x:Math.min(1,Math.max(0,cx+(p.x-cx)*1.04)),
+           y:Math.min(1,Math.max(0,cy+(p.y-cy)*1.04))};
  });
  pts._conf=Math.min.apply(null,confs);
  return pts;
@@ -11508,7 +11511,25 @@ async function inkOutsideQuad(page,pts){
    return ink>Math.max(12,w*h*0.0004);
  }catch(e){ return true; /* عند الشك: الصورة الكاملة */ }
 }
-function quadResult(pts){
+function expandQuad(pts,f){
+ var cx=0,cy=0; pts.forEach(function(p){cx+=p.x/4;cy+=p.y/4});
+ return pts.map(function(p){
+   return {x:Math.min(1,Math.max(0,cx+(p.x-cx)*f)),
+           y:Math.min(1,Math.max(0,cy+(p.y-cy)*f))};
+ });
+}
+var QUAD_REASONS={
+ 'low-confidence':'ثقة كشف الحواف منخفضة',
+ 'geometry':'حدود الورقة غير مؤكدة',
+ 'mask':'حدود الورقة غير مؤكدة',
+ 'ink':'كتابة قرب حافة القص',
+ 'load':'تعذر تحميل نموذج الكشف',
+ 'none':'لم تُكتشف حدود الورقة'
+};
+function quadReasonText(code){
+ return 'لم تتم التسوية التلقائية: '+(QUAD_REASONS[code]||QUAD_REASONS.none)+' — الصورة كاملة كما هي';
+}
+function quadResult(pts,source){
  var area=0,i;
  for(i=0;i<4;i++){ var q=pts[(i+1)%4]; area+=pts[i].x*q.y-q.x*pts[i].y; }
  area=Math.abs(area)/2;
@@ -11517,13 +11538,45 @@ function quadResult(pts){
    Math.abs(Math.atan2(pts[1].y-pts[0].y,pts[1].x-pts[0].x)*180/Math.PI),
    Math.abs(Math.atan2(pts[2].y-pts[3].y,pts[2].x-pts[3].x)*180/Math.PI));
  return {pts:pts,area:area,skewDeg:skewDeg,maxInset:maxInset,bgConfirmedSides:4,
-         needsWarp:area<0.985&&(area<0.990||maxInset>=0.012||skewDeg>=1.1),source:'docquad'};
+         needsWarp:(skewDeg>=1.1||maxInset>=0.012||area<0.985),source:source||'docquad'};
+}
+async function inkSafeExpand(page,pts){
+ for(var f of [1,1.04,1.08,1.12,1.16,1.20]){
+   var q=(f===1)?pts:expandQuad(pts,f);
+   if(!(await inkOutsideQuad(page,q))) return q;
+ }
+ return null;
 }
 async function autoModelQuad(page){
- var pts=await modelCorners(page);
- if(!pts) return null;
- if(await inkOutsideQuad(page,pts)) return null;
- return quadResult(pts);
+ /* سلسلة تلقائية آمنة: النموذج أولًا، فإن رفض/فشل فكشف v16،
+    وكلاهما ببوابة لا حبر خارج القص وهامش أمان. Sobel يدوي فقط. */
+ var reason='none';
+ try{
+   var pts=await modelCorners(page);
+   if(pts){
+     var safe=await inkSafeExpand(page,pts);
+     if(safe){
+       page._quadReason=null; page._quadSource='docquad';
+       return quadResult(safe,'docquad');
+     }
+     reason='ink';
+   } else reason=page._modelReason||'none';
+ }catch(e){ reason='load'; }
+ try{
+   if(v16QuadDetect){
+     var q=await v16QuadDetect(page);
+     if(q&&q.pts&&quadGate(q.pts,[1,1,1,1])){
+       var pts2=await inkSafeExpand(page,expandQuad(q.pts,1.04));
+       if(pts2){
+         page._quadReason=null; page._quadSource='v16';
+         return quadResult(pts2,'v16');
+       }
+       reason='ink';
+     } else if(reason==='none') reason='geometry';
+   }
+ }catch(e){ if(reason==='none') reason='load'; }
+ page._quadReason=reason; page._quadSource=null;
+ return null;
 }
 /* طابور ما بعد الجلسة: لا كشف ثقيل وسط التصوير الجماعي */
 var quadQueue=[],quadProcessing=false;
@@ -11552,9 +11605,9 @@ setInterval(async function(){
            if(typeof currentId!=='undefined'&&currentId===doc.id&&typeof renderPages==='function')renderPages();
            if(typeof renderLibrary==='function')renderLibrary();}
        } else page._quadState='manual';
-     } else page._quadState='rejected';
+     } else { page._quadState='rejected'; if(typeof toast==='function') toast(quadReasonText(page._quadReason),true); }
    } else if(page._quadState==='pending') page._quadState='manual';
- }catch(e){ page._quadState='rejected'; }
+ }catch(e){ page._quadState='rejected'; page._quadReason=page._quadReason||'load'; if(typeof toast==='function') toast(quadReasonText(page._quadReason),true); }
  quadProcessing=false;
 },1000);
 if(v16QuadDetect){
@@ -11596,7 +11649,7 @@ if(v16QuadDetect){
  window.__docquadModelCorners=modelCorners;
  window.__inkOutsideQuad=inkOutsideQuad;
  window.__quadGate=quadGate; window.__quadResult=quadResult;
- window.__quadQueue=quadQueue;
+ window.__quadQueue=quadQueue; window.__v16QuadDetect=v16QuadDetect; window.__autoModelQuad=autoModelQuad;
 }
 
 /* ---------- الدفعة 2: OpenCV.js ---------- */
