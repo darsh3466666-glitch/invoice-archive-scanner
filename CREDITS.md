@@ -40,3 +40,44 @@ limitations under the License.
 ```
 
 لمزيد من التفاصيل راجع ملف `LICENSE` الرسمي ضمن حزمة SheetJS (`xlsx@0.18.5`).
+
+## 3. مكوّنات الدفعات الأربع (v17)
+
+```text
+NOTICE — مكوّنات خارجية في تطبيق أرشيف الفواتير (2026-12-30)
+
+1) DocQuadNet-256 (نموذج كشف زوايا الورقة)
+   - المصدر الرسمي: MakeACopy — https://github.com/egdels/makeacopy
+   - الملفات الرسمية: app/src/main/assets/docquad/docquadnet256_trained_opset17.ncnn.param
+     و .ncnn.bin عند الالتزام a7e59f7e08502f466c6283579e95c103e806796f
+   - SHA-256 الرسمي (SHA256SUMS في المشروع):
+     param 121915af06b3f5856cd15c42c0e5ed8d28b7de93d2ea9f0adf62b84637cece9f
+     bin   e48a54ab5d9ca1a2b4f23aa1f2b56b2480c3bb19caa036e02e1d7d0413b41c0a
+   - حُوّلت الأوزان إلى ONNX محليًا (vendor/model/docquadnet256.onnx,
+     13,296,177 بايت، SHA-256
+     1e2614a33dfa0030af9106b2581600272312f46dfa3cd18856130e1919ef928b)
+     وتحقّق تطابق المخرجات مع تشغيل NCNN الأصلي (فرق أقصى 4e-5).
+   - Copyright (C) 2026 Christian Kierdorf — Apache License 2.0.
+
+2) ONNX Runtime Web 1.31.1 (vendor/ort/) — Microsoft — MIT License.
+
+3) OpenCV.js (@techstark/opencv-js 5.0.0-release.1, vendor/opencv/) — Apache License 2.0.
+
+4) Tesseract.js 5.1.1 + tesseract.js-core 5.1.1 (vendor/tesseract/)
+   وبيانات لغة عربية/إنجليزية (vendor/tessdata/) — Apache License 2.0.
+
+5) Cairo font (vendor/fonts/) — SIL Open Font License 1.1.
+
+6) Lucide icons (مضمنة في الصفحة) — ISC License.
+
+7) Lottie web player 5.13.0 (vendor/lottie/) — MIT License.
+   حركة النجاح نفسها من صنعنا داخل الصفحة.
+
+بصمات SHA-256 لكل ملفات vendor محسوبة عند النشر وموثقة في تقرير التنفيذ.
+
+تنبيه ترخيص (قرار مالك، غير محسوم): مشروع MakeACopy مرخّص Apache-2.0،
+لكن مراجعة خارجية (Claude، 2026-12-30) نبهت إلى أن أثر شروط خلفيات
+DTD المستخدمة في تدريب أوزان DocQuadNet-256 على الأوزان نفسها غير
+محسوم عندها. لم يُحسم هذا هنا؛ اعتماد النموذج نهائيًا قرار صاحب التطبيق.
+
+```
