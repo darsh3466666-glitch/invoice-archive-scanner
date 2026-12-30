@@ -2823,6 +2823,7 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
       <button class="small" id="btnCancelPersp" type="button">إلغاء</button>
     </div>
 
+    <p id="quadReasonNote" class="hidden" role="status" style="margin:10px 0 0;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#78350f;line-height:1.6"></p>
     <div class="editwrap" style="margin-top:10px">
       <div class="editprev-wrap">
         <div class="editprev" id="editPrev">
@@ -5196,6 +5197,14 @@ function openPageEditor(i) {
   $("#perspLayer").classList.add("hidden");
   cropActive = Object.values(editDraft.crop).some(v => v > 0);
   $("#editTitle").textContent = `تعديل الصفحة ${i + 1}`;
+  const qn = $("#quadReasonNote");
+  if (qn) {
+    const showReason = Boolean(pageCopy.autoCropFailed || pageCopy._quadReason);
+    qn.textContent = showReason
+      ? ((typeof window.__quadReasonText === "function") ? window.__quadReasonText(pageCopy._quadReason) : "لم تتم التسوية التلقائية — الصورة كاملة كما هي")
+      : "";
+    qn.classList.toggle("hidden", !showReason);
+  }
   syncEditorControls();
   $("#editOverlay").classList.add("show");
   refreshPreview();
@@ -9929,7 +9938,7 @@ function handleToolAction(tool) {
               p.srcId=warpedSrc; p.rotation=0; p.crop={t:0,b:0,r:0,l:0}; p.filter='magic'; p.autoCropFailed=false;
               if(typeof invalidatePageThumb==='function')invalidatePageThumb(p.id);
               n++; touched=true;
-            } else { p.autoCropFailed=!q; if(!q&&p._quadReason&&typeof toast==='function') toast(quadReasonText(p._quadReason),true); }
+            } else { p.autoCropFailed=!q; if(!q&&typeof toast==='function') toast((typeof window.__quadReasonText==='function')?window.__quadReasonText(p._quadReason):'لم تتم التسوية التلقائية — الصورة كاملة كما هي',true); }
           }
         }catch(e){ p.autoCropFailed=true; }
         try{
@@ -9946,7 +9955,7 @@ function handleToolAction(tool) {
           }
         }catch(e){}
       }
-      if(n||deskewed){
+      if(n||deskewed||doc.pages.some(p=>p.autoCropFailed)){
         await saveDoc(doc);
         if(currentId===doc.id&&typeof renderPages==='function')renderPages();
         if(typeof renderLibrary==='function')renderLibrary();
@@ -10666,7 +10675,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261230-v18';
+  const APP_VERSION = '20261231-v19';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
@@ -11238,7 +11247,7 @@ function handleToolAction(tool) {
 </script>
 <script>
 /* =====================================================================
-   تحسينات الدفعات الأربع فوق v16 وإصلاح التسوية التلقائية — 2026-12-30 (v18)
+   تحسينات الدفعات الأربع فوق v16 وإصلاح التسوية التلقائية — 2026-12-30 (v18)، وإصلاح بوابة الحبر وسبب الرفض — 2026-12-31 (v19)
    1) DocQuadNet-256 (MakeACopy, Apache-2.0) لكشف زوايا الورقة،
       الأوزان الرسمية NCNN حُوّلت إلى ONNX وتحقّق تطابق المخرجات.
    2) OpenCV.js (Apache-2.0) لتقويم المنظور وإزالة الظل في Worker.
@@ -11251,7 +11260,7 @@ function handleToolAction(tool) {
 var vendorBase;
 try { vendorBase = new URL('vendor/', location.href).href; } catch(e){ vendorBase = 'vendor/'; }
 /* تخزين صريح لملفات vendor من الصفحة: طلبات Worker الكبيرة لا تُخزَّن دائمًا */
-var VENDOR_CACHE='invoice-archive-v18-20261230-autowarp';
+var VENDOR_CACHE='invoice-archive-v19-20261231-inkgate';
 var vendorCached={};
 function cacheVendorFiles(list){
  if(!window.caches||!window.fetch) return Promise.resolve();
@@ -11491,8 +11500,8 @@ async function inkOutsideQuad(page,pts){
    var data=cv.getContext('2d').getImageData(0,0,w,h).data;
    var luma=new Float32Array(w*h);
    for(var i=0;i<w*h;i++) luma[i]=data[i*4]*0.299+data[i*4+1]*0.587+data[i*4+2]*0.114;
-   var stride=w+1,sat=new Float64Array((h+1)*stride);
-   for(var y=0;y<h;y++){var rs=0;for(var x=0;x<w;x++){rs+=luma[y*w+x];sat[(y+1)*stride+x+1]=sat[y*stride+x+1]+rs;}}
+   var stride=w+1,sat=new Float64Array((h+1)*stride),bsat=new Float64Array((h+1)*stride);
+   for(var y=0;y<h;y++){var rs=0,bs=0;for(var x=0;x<w;x++){rs+=luma[y*w+x];bs+=(luma[y*w+x]>200?1:0);sat[(y+1)*stride+x+1]=sat[y*stride+x+1]+rs;bsat[(y+1)*stride+x+1]=bsat[y*stride+x+1]+bs;}}
    var r=Math.max(3,Math.round(Math.min(w,h)/40));
    var ink=0;
    for(var yy=0;yy<h;yy++)for(var xx=0;xx<w;xx++){
@@ -11505,8 +11514,16 @@ async function inkOutsideQuad(page,pts){
      var v=luma[yy*w+xx];
      if(v>150) continue;
      var x1=Math.max(0,xx-r),x2=Math.min(w-1,xx+r),y1=Math.max(0,yy-r),y2=Math.min(h-1,yy+r);
-     var mean=(sat[(y2+1)*stride+x2+1]-sat[y1*stride+x2+1]-sat[(y2+1)*stride+x1]+sat[y1*stride+x1])/((x2-x1+1)*(y2-y1+1));
-     if(mean>175) ink++;
+     var areaN=(x2-x1+1)*(y2-y1+1);
+     var mean=(sat[(y2+1)*stride+x2+1]-sat[y1*stride+x2+1]-sat[(y2+1)*stride+x1]+sat[y1*stride+x1])/areaN;
+     if(mean<=175) continue;
+     /* حبر على ورق: محيطه ورق فاتح غالبًا. الأصابع والخلفية الدافئة
+        (أحمر أعلى بكثير من أزرق) ليست حبرًا؛ الأسود والأزرق يُحسبان. */
+     var bright=(bsat[(y2+1)*stride+x2+1]-bsat[y1*stride+x2+1]-bsat[(y2+1)*stride+x1]+bsat[y1*stride+x1])/areaN;
+     if(bright<=0.5) continue;
+     var pi=(yy*w+xx)*4;
+     if(data[pi]>data[pi+2]+50&&data[pi]>=data[pi+1]) continue;
+     ink++;
    }
    return ink>Math.max(12,w*h*0.0004);
  }catch(e){ return true; /* عند الشك: الصورة الكاملة */ }
@@ -11605,7 +11622,8 @@ setInterval(async function(){
            if(typeof currentId!=='undefined'&&currentId===doc.id&&typeof renderPages==='function')renderPages();
            if(typeof renderLibrary==='function')renderLibrary();}
        } else page._quadState='manual';
-     } else { page._quadState='rejected'; if(typeof toast==='function') toast(quadReasonText(page._quadReason),true); }
+     } else if(q){ page._quadState='full'; }
+     else { page._quadState='rejected'; page.autoCropFailed=true; if(typeof toast==='function') toast(quadReasonText(page._quadReason),true); }
    } else if(page._quadState==='pending') page._quadState='manual';
  }catch(e){ page._quadState='rejected'; page._quadReason=page._quadReason||'load'; if(typeof toast==='function') toast(quadReasonText(page._quadReason),true); }
  quadProcessing=false;
@@ -11650,6 +11668,7 @@ if(v16QuadDetect){
  window.__inkOutsideQuad=inkOutsideQuad;
  window.__quadGate=quadGate; window.__quadResult=quadResult;
  window.__quadQueue=quadQueue; window.__v16QuadDetect=v16QuadDetect; window.__autoModelQuad=autoModelQuad;
+ window.__quadReasonText=quadReasonText;
 }
 
 /* ---------- الدفعة 2: OpenCV.js ---------- */
