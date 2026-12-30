@@ -2556,6 +2556,7 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
           <div class="recent-title-wrap">
             <h1 id="recentTitle">الأخيرة</h1>
             <p class="sub" id="libSub"></p>
+            <div id="appVersionHome" style="font-size:.78rem;opacity:.55">الإصدار v22</div>
           </div>
           <div class="recent-controls">
             <div class="viewmode-group" role="group" aria-label="طريقة العرض">
@@ -10101,7 +10102,10 @@ function handleToolAction(tool) {
     <span id="syncStatusModal" style="flex:1;font-size:.92rem;opacity:.8">بانتظار الاتصال</span>
     <button type="button" id="syncNowBtn" style="flex:0 0 auto;min-height:44px;padding:6px 14px;font-weight:700;border-radius:10px">مزامنة الآن</button>
   </div>
-  <div style="font-size:.82rem;opacity:.6;text-align:center">إصدار إصلاح قص المسح الطازج — 2026-12-31 (v21)</div>
+  <div class="row" style="align-items:center">
+    <span id="appVersionLabel" style="flex:1;font-size:.9rem;opacity:.85">الإصدار الحالي: v22 — 2026-12-31</span>
+    <button type="button" id="checkUpdateBtn" style="flex:0 0 auto;min-height:44px;padding:6px 14px;font-weight:700;border-radius:10px">التحقق من التحديثات</button>
+  </div>
  </div>
 </div>
 <script>
@@ -10631,54 +10635,101 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261231-v21';
+  const APP_VERSION = '20261231-v22';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
   }
-  // فحص تلقائي لملف version.json (نفس منطق تقرير المبيعات): يمنع بقاء أي جهاز على كاش قديم
+  // فحص تلقائي لملف version.json: التحديث لا يُحجب بصمت أبدًا — شريط ظاهر وزر يدوي
   if(IS_WEB){
     const basePath=location.pathname.includes('/invoice-archive-scanner')?'/invoice-archive-scanner/':'./';
-    let checkingVer=false;
-    const isBusyForUpdate=()=>Boolean(window.__batchBusy||window.__importing||window.__archiveBusy||window.__syncBusy);
-    async function checkForNewBuild(){
-      if(checkingVer||document.visibilityState==='hidden')return;
+    let checkingVer=false, pendingVer='', dismissedVer='', applying=false, busyTimer=null;
+    const isBusyForUpdate=()=>Boolean(window.__batchBusy||window.__linkBusy||window.__importing||window.__archiveBusy||window.__syncBusy);
+    let banner=null;
+    function ensureBanner(){
+      if(banner)return banner;
+      banner=document.createElement('div');
+      banner.id='updateBanner'; banner.setAttribute('role','alert');
+      banner.style.cssText='position:fixed;inset-inline:12px;bottom:12px;z-index:995;display:none;align-items:center;gap:10px;padding:12px 14px;border-radius:14px;background:var(--panel,#fff);color:var(--ink,#111);border:2px solid #0f766e;box-shadow:0 8px 28px rgba(0,0,0,.28);font:inherit';
+      banner.innerHTML='<span id="updateBannerText" style="flex:1;line-height:1.55;font-weight:700"></span>'
+        +'<button type="button" id="updateNowBtn" style="flex:0 0 auto;min-height:48px;padding:8px 18px;border-radius:12px;border:2px solid #0f766e;background:#0f766e;color:#fff;font:inherit;font-weight:800;cursor:pointer">تحديث الآن</button>'
+        +'<button type="button" id="updateDismissBtn" aria-label="إغلاق" style="flex:0 0 auto;width:48px;height:48px;border-radius:12px;background:transparent;color:inherit;border:2px solid var(--line2,#cbd5e1);font:inherit;font-weight:800;cursor:pointer">✕</button>';
+      document.body.appendChild(banner);
+      banner.querySelector('#updateNowBtn').onclick=()=>{if(pendingVer)applyUpdate(pendingVer);};
+      banner.querySelector('#updateDismissBtn').onclick=()=>{dismissedVer=pendingVer;banner.style.display='none';};
+      return banner;
+    }
+    function showBanner(){
+      const b=ensureBanner();
+      b.querySelector('#updateBannerText').textContent=isBusyForUpdate()
+        ? 'يوجد تحديث جديد ('+pendingVer.replace(/^.*-/,'')+') — سيُطبَّق عند انتهاء العمل الجاري، أو اضغط «تحديث الآن». مستنداتك المحفوظة لن تضيع.'
+        : 'يوجد تحديث جديد ('+pendingVer.replace(/^.*-/,'')+') — جارٍ التحديث…';
+      b.style.display='flex';
+    }
+    async function applyUpdate(ver){
+      if(applying)return; applying=true;
+      try{sessionStorage.setItem('__scanner_auto_updated_to__',ver+'|'+Date.now());}catch(e){}
+      if('caches' in window){
+        try{const keys=await window.caches.keys();await Promise.all(keys.map(k=>window.caches.delete(k)));}catch(e){}
+      }
+      if('serviceWorker' in navigator){
+        try{const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.update().catch(()=>{})));}catch(e){}
+      }
+      if(typeof toast==='function')toast('جارٍ تحديث التطبيق إلى '+ver.replace(/^.*-/,'')+'…');
+      setTimeout(()=>{
+        const nextUrl=new URL(location.href);
+        nextUrl.searchParams.set('_v',ver);
+        location.replace(nextUrl.toString());
+      },400);
+    }
+    function maybeAutoApply(){
+      if(!pendingVer||applying||dismissedVer===pendingVer)return;
+      showBanner();
+      if(!isBusyForUpdate()){
+        // حماية من حلقة إعادة تحميل إن كان الخادم لم يصلّه الجديد بعد: الشريط يبقى ظاهرًا للزر اليدوي
+        let guard=''; try{guard=sessionStorage.getItem('__scanner_auto_updated_to__')||'';}catch(e){}
+        const parts=guard.split('|');
+        if(parts[0]===pendingVer&&Date.now()-Number(parts[1]||0)<20000){
+          ensureBanner().querySelector('#updateBannerText').textContent='التحديث الجديد ('+pendingVer.replace(/^.*-/,'')+') لم يصل بعد من الخادم — اضغط «تحديث الآن» بعد قليل.';
+          return;
+        }
+        applyUpdate(pendingVer); return;
+      }
+      clearTimeout(busyTimer);
+      busyTimer=setTimeout(maybeAutoApply,4000);
+    }
+    async function checkForNewBuild(manual){
+      if(checkingVer||(document.visibilityState==='hidden'&&!manual))return;
       checkingVer=true;
       try{
         const res=await fetch(basePath+'version.json?t='+Date.now(),{cache:'no-store'});
-        if(!res.ok)return;
+        if(!res.ok){if(manual&&typeof toast==='function')toast('تعذّر التحقق من التحديثات الآن');return;}
         const data=await res.json();
         const remoteVer=String((data&&data.version)||'').trim();
-        if(!remoteVer||remoteVer===APP_VERSION)return;
-        const guardKey='__scanner_auto_updated_to__';
-        try{
-          const prev=sessionStorage.getItem(guardKey)||'';
-          const parts=prev.split('|');
-          if(parts[0]===remoteVer&&Date.now()-Number(parts[1]||0)<20000)return;
-          sessionStorage.setItem(guardKey,remoteVer+'|'+Date.now());
-        }catch(e){}
-        // انتظر إن كان هناك تصوير أو استيراد أو مزامنة أو أرشفة جارية
-        for(let w=0;isBusyForUpdate()&&w<30;w++)await new Promise(r=>setTimeout(r,1000));
-        if(isBusyForUpdate())return;
-        if('caches' in window){
-          try{const keys=await window.caches.keys();await Promise.all(keys.map(k=>window.caches.delete(k)));}catch(e){}
+        if(!remoteVer)return;
+        if(remoteVer===APP_VERSION){
+          pendingVer=''; if(banner)banner.style.display='none';
+          if(manual&&typeof toast==='function')toast('أنت على أحدث إصدار ('+APP_VERSION.replace(/^.*-/,'')+')');
+          return;
         }
-        if('serviceWorker' in navigator){
-          try{const regs=await navigator.serviceWorker.getRegistrations();await Promise.all(regs.map(r=>r.update().catch(()=>{})));}catch(e){}
-        }
-        if(typeof toast==='function')toast('تم توفر تحديث جديد — جارٍ التحديث تلقائيًا…');
-        setTimeout(()=>{
-          const nextUrl=new URL(location.href);
-          nextUrl.searchParams.set('_v',remoteVer);
-          location.replace(nextUrl.toString());
-        },400);
-      }catch(e){}
+        pendingVer=remoteVer;
+        try{localStorage.setItem('scanner_update_available',remoteVer);}catch(e){}
+        if(manual)dismissedVer='';
+        maybeAutoApply();
+      }catch(e){if(manual&&typeof toast==='function')toast('تعذّر التحقق من التحديثات — تحقق من الاتصال');}
       finally{checkingVer=false;}
     }
     window.__checkForNewBuild=checkForNewBuild;
-    window.addEventListener('load',()=>{setTimeout(checkForNewBuild,1500);});
+    window.__applyUpdate=applyUpdate;
+    const updBtn=document.getElementById('checkUpdateBtn');
+    if(updBtn)updBtn.onclick=()=>checkForNewBuild(true);
+    window.addEventListener('load',()=>{setTimeout(()=>checkForNewBuild(),1500);});
     document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkForNewBuild();});
-    window.addEventListener('focus',checkForNewBuild);
+    window.addEventListener('focus',()=>checkForNewBuild());
+    window.addEventListener('pageshow',()=>checkForNewBuild());
+    window.addEventListener('online',()=>checkForNewBuild());
+    window.addEventListener('storage',e=>{if(e.key==='scanner_update_available'&&e.newValue&&e.newValue!==APP_VERSION)checkForNewBuild();});
+    if('serviceWorker' in navigator)navigator.serviceWorker.addEventListener('controllerchange',()=>checkForNewBuild());
     setInterval(()=>{if(document.visibilityState==='visible')checkForNewBuild();},120000);
   }
 })();
