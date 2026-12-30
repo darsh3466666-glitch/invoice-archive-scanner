@@ -2350,6 +2350,10 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
         <span>أرشفة الفواتير</span>
       </button>
       <div id="syncStatusSide" style="padding:2px 14px 6px;font-size:.85rem;opacity:.75">بانتظار الاتصال</div>
+      <button class="navbtn" type="button" id="btnArchiveSettings">
+        <svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        <span>إعدادات الأرشفة</span>
+      </button>
     </nav>
 
     <div class="side-bottom-card">
@@ -7522,7 +7526,7 @@ if ($("#nativeCamInput")) {
 let askResolve = null;
 let askHasInput = false;
 function anyModalOpen() {
-  return Boolean(document.querySelector(".overlay.show, #invOverlay.show, #batchOverlay.show, #archOverlay.show"));
+  return Boolean(document.querySelector(".overlay.show, #settingsOverlay.show, #batchOverlay.show, #archOverlay.show"));
 }
 function ask(title, text, inputVal) {
   if (askResolve) {
@@ -7983,7 +7987,7 @@ document.addEventListener("keydown", e => {
       ["#signOverlay", () => $("#signOverlay").classList.remove("show")],
       ["#mergeOverlay", () => { mergeTempDocs = []; $("#mergeOverlay").classList.remove("show"); }],
       ["#extractOverlay", () => $("#extractOverlay").classList.remove("show")],
-      ["#invOverlay", () => $("#invOverlay").classList.remove("show")],
+      ["#settingsOverlay", () => $("#settingsOverlay").classList.remove("show")],
       ["#archOverlay", () => $("#archOverlay").classList.remove("show")],
       ["#editOverlay", () => { const b = $("#btnCancelPersp"); if (perspMode && b) b.click(); else closeEditEditorCancel(false); }]
     ];
@@ -9799,7 +9803,7 @@ function handleToolAction(tool) {
 #archCard input{width:100%;min-width:0;min-height:48px;border:1px solid var(--line2, #cbd5e1);border-radius:10px;padding:8px 10px;font:inherit;font-size:16px;background:transparent;color:inherit;box-sizing:border-box}
 #archCard .row{display:flex;gap:8px}
 #archCard .row button{flex:1 1 0;min-width:0;min-height:48px;padding-inline:8px;font-weight:700;border-radius:12px;white-space:normal;line-height:1.4}
-#invOverlay{z-index:110!important}#batchOverlay{z-index:120!important}#editOverlay{z-index:130!important}#pdfOptOverlay{z-index:135!important}#zoomOverlay{z-index:140!important}#askOverlay{z-index:160!important}
+#settingsOverlay{z-index:110!important}#batchOverlay{z-index:120!important}#editOverlay{z-index:130!important}#pdfOptOverlay{z-index:135!important}#zoomOverlay{z-index:140!important}#askOverlay{z-index:160!important}
 .edit-head-title{display:flex;align-items:center;gap:10px}
 </style>
 <div id="destBar" role="group" aria-label="وجهة المستند">
@@ -10022,32 +10026,20 @@ function handleToolAction(tool) {
 </script>
 
 <style>
-#invOverlay{position:fixed;inset:0;z-index:960;display:none;align-items:flex-start;justify-content:center;background:rgba(0,0,0,.45);padding:12px;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
-#invOverlay.show{display:flex}
-#invCard{background:var(--panel, #fff);color:var(--ink, #111);border-radius:18px;padding:16px;width:min(560px,100%);max-width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;box-sizing:border-box}
-#invCard>*{min-width:0}
-#invCard h3{margin:0;font-size:1.15rem;line-height:1.4}
-#invAssigned{line-height:1.6;overflow-wrap:anywhere}
-#invDay{font-size:.9rem;opacity:.72;line-height:1.5}
-#invCard input{min-height:48px;border:1px solid var(--line2, #cbd5e1);border-radius:10px;padding:8px 10px;font:inherit;font-size:16px;background:transparent;color:inherit;width:100%;min-width:0;box-sizing:border-box}
+#settingsOverlay{position:fixed;inset:0;z-index:960;display:none;align-items:flex-start;justify-content:center;background:rgba(0,0,0,.45);padding:12px;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
+#settingsOverlay.show{display:flex}
+#settingsCard{background:var(--panel, #fff);color:var(--ink, #111);border-radius:18px;padding:16px;width:min(560px,100%);max-width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:10px;box-sizing:border-box}
+#settingsCard>*{min-width:0}
+#settingsCard h3{margin:0;font-size:1.15rem;line-height:1.4}
+#settingsCard input{min-height:48px;border:1px solid var(--line2, #cbd5e1);border-radius:10px;padding:8px 10px;font:inherit;font-size:16px;background:transparent;color:inherit;width:100%;min-width:0;box-sizing:border-box}
 #bridgeUrl{direction:ltr;text-align:end}
-#invResults{display:grid;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:6px;max-height:42dvh;overflow-y:auto;overflow-x:hidden}
-#invResults button{display:block;width:100%;min-width:0;text-align:start;min-height:52px;border-radius:10px;padding:9px 12px;font:inherit;font-size:.98rem;line-height:1.55;white-space:normal;overflow-wrap:anywhere}
-#invResults .inv-meta{display:block;margin-top:2px;font-size:.88em;opacity:.72;font-variant-numeric:tabular-nums}
-#invResults button.archived{background:#dcfce7;border:2px solid #15803d;color:#14532d}
-#invResults button.linked{background:#fef3c7;border:2px solid #d97706;color:#78350f}
-#invResults .inv-badge{display:inline-block;margin-inline-start:8px;padding:1px 9px;border-radius:999px;background:#15803d;color:#fff;font-size:.82em;font-weight:700;vertical-align:middle;white-space:nowrap}
-#invResults button.linked .inv-badge{background:#d97706}
-#invCard .row{display:flex;gap:8px;min-width:0}
-#invCard .row button{flex:1 1 0;min-width:0;min-height:50px;padding:8px 6px;font-weight:700;font-size:.98rem;line-height:1.4;border-radius:12px;white-space:normal}
-#invCard .actions{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
-#invArchiveOne{grid-column:1/-1;min-height:54px;font-size:1.02rem}
+#settingsCard .row{display:flex;gap:8px;min-width:0}
+#settingsCard .row button{flex:1 1 0;min-width:0;min-height:50px;padding:8px 6px;font-weight:700;font-size:.98rem;line-height:1.4;border-radius:12px;white-space:normal}
 #bridgeDetails summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:700}
 #bridgeStatus{line-height:1.6;overflow-wrap:anywhere}
 @media (max-width:600px){
-#invOverlay{padding:8px}
-#invCard{padding:13px;border-radius:15px;gap:9px}
-#invResults{max-height:36dvh}
+#settingsOverlay{padding:8px}
+#settingsCard{padding:13px;border-radius:15px;gap:9px}
 #archOverlay{padding:8px}
 #archCard{padding:14px;border-radius:15px}
 #destBar{inset-inline:8px;bottom:8px;padding:8px}
@@ -10055,20 +10047,13 @@ function handleToolAction(tool) {
 #batchToggle.on{background:#0f766e;color:#fff}
 #batchToggle.on svg{color:#fff}
 </style>
-<div id="invOverlay" role="dialog" aria-modal="true" aria-label="ربط الفاتورة والأرشفة">
- <div id="invCard">
-  <h3>أرشفة الفاتورة</h3>
-  <div id="invAssigned" style="font-weight:700"></div>
-  <input id="invSearch" type="search" placeholder="ابحث برقم الفاتورة أو العميل أو الإجمالي">
-  <div id="invDay"></div>
-  <div id="invResults"></div>
-  <div class="row actions">
-    <button type="button" class="primary" id="invArchiveOne">أرشفة هذه الفاتورة</button>
-    <button type="button" id="invArchiveAll">أرشفة جميع المرتبطة</button>
-    <button type="button" id="invUnlink" style="display:none">فك الربط</button>
-    <button type="button" id="invClose">إغلاق</button>
+<div id="settingsOverlay" role="dialog" aria-modal="true" aria-label="إعدادات الأرشفة">
+ <div id="settingsCard">
+  <div style="display:flex;align-items:center;gap:10px">
+   <h3 style="flex:1">إعدادات الأرشفة</h3>
+   <button type="button" id="settingsClose" aria-label="إغلاق" style="width:48px;height:48px;border-radius:12px;font-size:1.15rem;font-weight:800;background:transparent;color:inherit;border:2px solid var(--line2,#cbd5e1);cursor:pointer">✕</button>
   </div>
-  <details id="bridgeDetails">
+  <details id="bridgeDetails" open>
     <summary>إعدادات الربط بـDrive</summary>
     <div style="display:grid;gap:8px;margin-top:8px">
       <input id="bridgeUrl" type="text" inputmode="url" name="bridge-endpoint" autocomplete="off" autocorrect="off" spellcheck="false" dir="ltr" placeholder="رابط جسر Drive">
@@ -10084,7 +10069,7 @@ function handleToolAction(tool) {
     <span id="syncStatusModal" style="flex:1;font-size:.92rem;opacity:.8">بانتظار الاتصال</span>
     <button type="button" id="syncNowBtn" style="flex:0 0 auto;min-height:44px;padding:6px 14px;font-weight:700;border-radius:10px">مزامنة الآن</button>
   </div>
-  <div style="font-size:.82rem;opacity:.6;text-align:center">إصدار الدفعات الأربع فوق v16 — 2026-12-30</div>
+  <div style="font-size:.82rem;opacity:.6;text-align:center">إصدار شاشة الربط الموحدة — 2026-12-31 (v20)</div>
  </div>
 </div>
 <script>
@@ -10111,10 +10096,10 @@ function handleToolAction(tool) {
    todo.forEach(no=>archivedChecked.add(no));
    try{const j=await callBridge({action:'checkArchived',nos:todo});
      if(Array.isArray(j.archived)&&j.archived.length){j.archived.forEach(rememberArchived);
-       renderResults($id('invSearch').value);}}
+       if(window.__link&&__link.refreshList)__link.refreshList();}}
    catch(e){/* فشل الفحص: لا نعلّمها كمنجزة، ونعيد المحاولة بعد قليل ما دامت النافذة مفتوحة */
      todo.forEach(no=>archivedChecked.delete(no));
-     setTimeout(()=>{if($id('invOverlay').classList.contains('show'))renderResults($id('invSearch').value);},4000);}
+     setTimeout(()=>{if(window.__link&&__link.isOpen&&__link.isOpen())syncArchived(list);},4000);}
  }
  const curDoc=()=>docs.find(d=>d.id===currentId)||null;
  // إعداد لمرة واحدة: مفتاح يصل في جزء الرابط بعد #k= يُحفظ محليًا ثم يُمحى من العنوان
@@ -10197,41 +10182,8 @@ function handleToolAction(tool) {
    catch(e){toast('حُمّلت الفواتير للجلسة الحالية، لكن تعذّر حفظها محليًا لامتلاء مساحة التخزين',true);}
    try{localStorage.setItem('scanner_invoices_at',String(Date.now()));}catch(e){}
    $id('bridgeStatus').textContent='تم تحميل '+invoices.length+' فاتورة، الملف محدَّث بتاريخ '+new Date(j.updated).toLocaleString('ar-EG');
-   renderResults('');
+   if(window.__link&&__link.refreshList)__link.refreshList();
  }
- function renderResults(q){
-   q=String(q||'').trim();
-   invoices.sort(invCompare);
-   const latest=invoices.length?invoices[0].date:'';
-   const nq=normSearch(q); const base=nq?invoices.filter(v=>normSearch(v.no+' '+v.customer+' '+v.total+' '+v.date).includes(nq)):invoices.filter(v=>v.date===latest);
-   const list=q?base.slice(0,30):base;
-   $id('invDay').textContent=!invoices.length?'':(q?'نتائج البحث في كل الأيام':'فواتير آخر يوم في الشيت: '+latest+' ('+base.length+' فاتورة)');
-   const cur=curDoc();
-   const linkedNos=new Set(docs.filter(d=>d.invoice&&!d.archived).map(d=>String(d.invoice.no)));
-   $id('invResults').innerHTML=list.map(v=>{
-     const archived=archivedNos.has(String(v.no));
-     const linked=!archived&&linkedNos.has(String(v.no));
-     const badge=archived?'<span class="inv-badge">✓ تمت أرشفتها</span>'
-       :(linked?'<span class="inv-badge">'+(cur&&cur.invoice&&String(cur.invoice.no)===String(v.no)?'مرتبطة بهذا المستند':'مرتبطة — بانتظار الأرشفة')+'</span>':'');
-     return `<button type="button" data-no="${esc(v.no)}"${archived?' class="archived"':(linked?' class="linked"':'')}><b><bdi>${esc(v.no)}</bdi></b> — ${esc(v.customer)}${badge}<span class="inv-meta"><bdi dir="ltr">${esc(v.date)}</bdi> — الإجمالي <bdi dir="ltr">${Number(v.total||0).toLocaleString('ar-EG-u-nu-latn')}</bdi></span></button>`;}).join('')
-     ||'<div>لا توجد نتائج. حدّث قائمة الفواتير من الإعدادات.</div>';
-   $id('invResults').querySelectorAll('button').forEach(btn=>btn.onclick=async()=>{
-     const d=curDoc(); if(!d){toast('امسح فاتورة وافتحها أولًا، ثم اربطها من هنا',true);return;}
-     const no=btn.dataset.no;
-     if(d.invoice&&String(d.invoice.no)===String(no)){toast('هذه الفاتورة مرتبطة بهذا المستند بالفعل');return;}
-     if(archivedNos.has(String(no))&&!confirm('الفاتورة '+no+' مؤرشفة مسبقًا. هل تريد ربطها مرة أخرى؟'))return;
-     const other=docs.find(x=>x.id!==d.id&&x.invoice&&!x.archived&&String(x.invoice.no)===String(no));
-     if(other&&!confirm('الفاتورة '+no+' مرتبطة بمستند آخر. هل تريد نقل الربط إلى هذا المستند؟'))return;
-     if(other){other.invoice=null; await saveDoc(other);}
-     d.invoice=invoices.find(v=>String(v.no)===String(no)); await saveDoc(d); showAssigned(); renderResults($id('invSearch').value);
-     if(typeof refreshHome==='function')refreshHome();
-     toast('تم الربط بالفاتورة '+no+' ✓');
-   });
-   syncArchived(list);
- }
- function showAssigned(){const d=curDoc();
-   $id('invAssigned').textContent=d&&d.invoice?('الفاتورة المرتبطة: '+d.invoice.no+' — '+d.invoice.customer+' — '+Number(d.invoice.total||0).toLocaleString('ar-EG-u-nu-latn')):'لم تُربط بفاتورة بعد';
-   const un=$id('invUnlink'); if(un)un.style.display=(d&&d.invoice)?'':'none';}
  const clean=s=>String(s||'').trim().replace(/[\\/:*?"<>|]+/g,'-').replace(/\s+/g,' ');
  let archiveBusy=false;
  async function archiveDoc(d){
@@ -10292,32 +10244,23 @@ function handleToolAction(tool) {
    return {name,exists:j.exists};
    }finally{ archiveBusy=false; window.__archiveBusy=false; }
  }
- // archive overlay: from inside a document, or from the home sidebar button
- function openArchive(openSettings){
+ // إعدادات الأرشفة (جسر Drive والمزامنة) في نافذة مستقلة، والربط في الشاشة الموحدة
+ function openSettings(){
    const b=bridge(); $id('bridgeUrl').value=b.url; $id('bridgeKey').value=b.key;
-   if(!invoices.length){try{invoices=JSON.parse(localStorage.getItem('scanner_invoices')||'[]');invoices.sort(invCompare);}catch(e){}}
-   showAssigned(); renderResults('');
-   const det=$id('bridgeDetails'); if(det)det.open=!!openSettings;
-   $id('invOverlay').classList.add('show');
-   // تحديث تلقائي: قائمة فارغة أو أقدم من نصف ساعة تُجلب من الشيت دون زر
-   try{const at=Number(localStorage.getItem('scanner_invoices_at')||0);
-     if(bridge().key&&(!invoices.length||Date.now()-at>30*60*1000))
-       loadInvoices().catch(e=>{$id('bridgeStatus').textContent='خطأ: '+e.message;});}catch(e){}
+   $id('settingsOverlay').classList.add('show');
+ }
+ function openArchive(openSettingsFlag){
+   if(openSettingsFlag){openSettings();return;}
+   const d=curDoc();
+   if(window.__link){ if(d)__link.openForDoc(d.id); else __link.openHome(); }
  }
  const oldBtn=$id('destArchive');
  if(oldBtn)oldBtn.onclick=()=>{if(!curDoc()){toast('افتح مستندًا ممسوحًا أولًا',true);return;} openArchive(false);};
  const homeBtn=$id('btnArchiveHome');
- if(homeBtn)homeBtn.onclick=()=>openArchive(false);
- $id('invClose').onclick=()=>{const o=$id('invOverlay');if(o)o.classList.remove('show');};
- let invSearchTimer=null;
- $id('invSearch').oninput=e=>{clearTimeout(invSearchTimer);const v=e.target.value;
-   invSearchTimer=setTimeout(()=>renderResults(v),300);};
- const invUnlinkBtn=$id('invUnlink');
- if(invUnlinkBtn)invUnlinkBtn.onclick=async()=>{
-   const d=curDoc(); if(!d||!d.invoice)return;
-   const no=d.invoice.no;
-   d.invoice=null; await saveDoc(d); showAssigned(); renderResults($id('invSearch').value);
-   toast('تم فك الربط بالفاتورة '+no+' ✓');};
+ if(homeBtn)homeBtn.onclick=()=>{if(window.__link)__link.openHome();};
+ const settingsBtn=$id('btnArchiveSettings');
+ if(settingsBtn)settingsBtn.onclick=openSettings;
+ $id('settingsClose').onclick=()=>{const o=$id('settingsOverlay');if(o)o.classList.remove('show');};
  $id('bridgeSave').onclick=async()=>{const u=$id('bridgeUrl').value.trim(),k=$id('bridgeKey').value.trim();
    const storedKeyLength=((localStorage.getItem('bridge_key')||'').trim()).length;
    if(k.length<16){$id('bridgeStatus').textContent='المفتاح الذي لصقته قصير ('+k.length+' حرف) والمفتاح الحقيقي أطول من ذلك بكثير، ولم يُغيَّر المفتاح المحفوظ'+(storedKeyLength>=16?' الحالي':'')+'. الصق المفتاح كاملًا ثم اضغط حفظ واختبار';return;}
@@ -10325,27 +10268,7 @@ function handleToolAction(tool) {
    catch(e){$id('bridgeStatus').textContent='تعذّر حفظ إعدادات الجسر محليًا لامتلاء مساحة التخزين';return;}
    try{await callBridge({action:'ping'});$id('bridgeStatus').textContent='الجسر يعمل ✓';}
    catch(e){$id('bridgeStatus').textContent='خطأ: '+e.message;}};
- $id('bridgeLoad').onclick=()=>loadInvoices().catch(e=>{$id('bridgeStatus').textContent='خطأ: '+e.message;});
- const setArchiveBtnsDisabled=v=>{const a=$id('invArchiveOne'),b=$id('invArchiveAll');if(a)a.disabled=v;if(b)b.disabled=v;};
- $id('invArchiveOne').onclick=async()=>{const d=curDoc();if(!d){toast('امسح فاتورة وافتحها واربطها أولًا',true);return;}
-   setArchiveBtnsDisabled(true);
-   try{toast('جارٍ الأرشفة على Drive…');const r=await archiveDoc(d);
-     showAssigned(); renderResults($id('invSearch').value);
-     toast(r.kept?('موجودة مسبقًا في الأرشيف، واحتُفظ بالنسخة المحلية: '+r.name)
-       :(r.exists?'موجودة مسبقًا في الأرشيف: ':'تمت الأرشفة ✓ ')+r.name);}
-   catch(e){toast('تعذّرت الأرشفة: '+e.message,true);}
-   finally{setArchiveBtnsDisabled(false);}};
- $id('invArchiveAll').onclick=async()=>{
-   const list=docs.filter(d=>d.invoice&&!d.archived);
-   if(!list.length){toast('لا توجد مستندات مرتبطة بانتظار الأرشفة',true);return;}
-   setArchiveBtnsDisabled(true);
-   let ok=0;const failed=[];
-   try{for(const d of list){try{await archiveDoc(d);ok++;}catch(e){failed.push(d.invoice.no);}}}
-   finally{setArchiveBtnsDisabled(false);}
-   showAssigned(); renderResults($id('invSearch').value);
-   toast('تمت أرشفة '+ok+' من '+list.length+(failed.length?'، فشل: '+failed.join('، '):' ✓'),failed.length>0);};
-
- // واجهة لوضع الدفعة: نفس القائمة والأرشفة دون تغيير السلوك الحالي
+ $id('bridgeLoad').onclick=()=>loadInvoices().then(()=>{$id('bridgeStatus').textContent='تم تحديث قائمة الفواتير ✓';if(window.__link&&__link.refreshList)__link.refreshList();}).catch(e=>{$id('bridgeStatus').textContent='خطأ: '+e.message;});
  async function ensureInvoices(){
    try{
      if(!invoices.length){try{invoices=JSON.parse(localStorage.getItem('scanner_invoices')||'[]');invoices.sort(invCompare);}catch(e){}}
@@ -10354,7 +10277,7 @@ function handleToolAction(tool) {
    }catch(e){$id('bridgeStatus').textContent='خطأ: '+e.message;}
    return invoices;
  }
- window.__inv={invoices:()=>invoices,archivedNos,archiveDoc,openArchive,ensureInvoices};
+ window.__inv={invoices:()=>invoices,archivedNos,archiveDoc,openArchive,openSettings,ensureInvoices,syncArchived};
 })();
 </script>
 <style>
@@ -10567,6 +10490,7 @@ function handleToolAction(tool) {
     if(syncing){syncQueued=true;return;}
     if(window.__archiveBusy){syncQueued=true;return;}
     if(window.__batchBusy){setSyncStatus('ستتم المزامنة بعد إنهاء التصوير');scheduleSync(5000);return;}
+    if(window.__linkBusy){setSyncStatus('ستتم المزامنة بعد إنهاء الربط');scheduleSync(5000);return;}
     const b=bridgeCfg();
     if(!b.url||!b.key||!navigator.onLine){setSyncStatus('بانتظار الاتصال');return;}
     syncing=true; window.__syncBusy=true; setSyncStatus('جارٍ المزامنة…');
@@ -10655,8 +10579,8 @@ function handleToolAction(tool) {
   window.addEventListener('online',()=>scheduleSync(500));
   setInterval(()=>syncNow(),60000);
 
-  // فتح مودال الأرشفة يطلق مزامنة فورية
-  const overlay=$id('invOverlay');
+  // فتح إعدادات الأرشفة يطلق مزامنة فورية
+  const overlay=$id('settingsOverlay');
   if(overlay&&window.MutationObserver){
     let wasShown=false;
     new MutationObserver(()=>{
@@ -10675,7 +10599,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261231-v19';
+  const APP_VERSION = '20261231-v20';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
@@ -10764,6 +10688,46 @@ function handleToolAction(tool) {
 #batchUnlinked{color:#b91c1c;font-weight:800;line-height:1.6}
 #batchProgress{font-weight:700;line-height:1.6;text-align:center}
 #batchDoneMsg{font-size:1.25rem;font-weight:800;text-align:center;line-height:1.6;padding:14px 0}
+/* شاشة الربط الموحدة v20 */
+#batchCard.link-wide{width:min(1320px,100%);height:calc(100dvh - 24px);grid-template-rows:auto minmax(0,1fr)}
+#batchStepLink{min-height:0}
+#linkGrid{display:grid;grid-template-columns:minmax(0,1fr) clamp(340px,32%,440px);gap:14px;height:100%;min-height:0}
+#linkPhotoPane{position:relative;min-width:0;min-height:0;display:flex;flex-direction:column}
+#linkViewport{flex:1;min-height:0;overflow:hidden;border-radius:14px;background:rgba(127,127,127,.12);display:flex;align-items:center;justify-content:center;touch-action:none}
+#batchLinkPhoto{width:100%;height:100%;max-height:none;object-fit:contain;background:transparent;border-radius:0;cursor:grab;transform-origin:center center;user-select:none;-webkit-user-drag:none}
+#linkStrip{position:absolute;inset-inline:10px;bottom:10px;display:none;align-items:center;gap:10px;background:var(--panel,#fff);color:var(--ink,#111);border:2px solid #0f766e;border-radius:12px;padding:8px 12px;font-weight:700;line-height:1.5;box-shadow:0 6px 24px rgba(0,0,0,.18)}
+#linkStrip.show{display:flex}
+#linkStripTxt{flex:1;min-width:0;overflow-wrap:anywhere}
+#linkStripUndo{flex:0 0 auto;min-height:44px;padding:6px 16px;border-radius:10px;font:inherit;font-weight:800;cursor:pointer;background:transparent;color:#0f766e;border:2px solid #0f766e}
+#linkSide{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+#linkSearchRow{display:flex;gap:8px}
+#linkSearchRow #batchSearch{flex:1}
+#linkAbc{flex:0 0 auto;min-width:58px;min-height:52px;border-radius:12px;font:inherit;font-weight:800;cursor:pointer;background:transparent;color:inherit;border:2px solid var(--line2,#cbd5e1);display:none}
+#batchResults{flex:1;min-height:0;max-height:none}
+#batchResults button{height:56px;min-height:56px;overflow:hidden;padding:6px 12px;line-height:1.35}
+#batchResults .b-meta{margin-top:0;line-height:1.35}
+#batchResults button.sel{border-color:#0f766e;box-shadow:inset 0 0 0 2px #0f766e}
+#batchResults.locked{opacity:.55;pointer-events:none}
+#linkMobileBtn{display:none;width:100%;min-height:56px}
+#linkAssigned{display:none;border:2px solid #0f766e;border-radius:14px;padding:14px;line-height:1.7;font-weight:700}
+#linkConflict{display:none;border:2px solid #d97706;border-radius:14px;padding:12px;line-height:1.6}
+#linkConflict.show{display:block}
+#linkConflict img{width:100%;max-height:30dvh;object-fit:contain;border-radius:10px;background:rgba(127,127,127,.12);margin:8px 0}
+#linkConflict .b-row{margin-top:8px}
+#batchSummaryList .b-sum .b-unlink{flex:0 0 auto;min-height:48px;padding:6px 16px;border-radius:10px;font:inherit;font-weight:800;cursor:pointer;background:transparent;color:inherit;border:2px solid var(--line2,#cbd5e1)}
+@media(max-width:760px){
+#batchCard.link-wide{height:calc(100dvh - 16px)}
+#linkGrid{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,26dvh) minmax(0,1fr);gap:8px}
+#batchTitle{font-size:1rem;white-space:nowrap;flex:0 1 auto}
+#batchCount{font-size:.8rem;flex:1;text-align:center}
+#batchHead{gap:6px}
+#batchDay{font-size:.82rem;line-height:1.35}
+#linkSide{gap:6px}
+#linkActions button{min-height:48px}
+#linkAbc{display:block}
+#linkMobileBtn{display:block}
+#batchResults button{height:56px}
+}
 @media(max-width:600px){#batchOverlay{padding:8px}#batchCard{padding:13px;border-radius:15px;gap:10px}}
 </style>
 <div id="batchOverlay" role="dialog" aria-modal="true" aria-label="وضع الدفعة">
@@ -10782,14 +10746,31 @@ function handleToolAction(tool) {
    </div>
   </div>
   <div id="batchStepLink" style="display:none">
-   <img id="batchLinkPhoto" class="b-photo" alt="صورة الفاتورة، اضغط للتكبير">
-   <input id="batchSearch" type="search" placeholder="ابحث برقم الفاتورة أو العميل أو الإجمالي" style="margin-top:12px">
-   <div id="batchDay" style="margin-top:8px"></div>
-   <div id="batchResults" style="margin-top:6px"></div>
-   <div class="b-row" style="margin-top:12px">
-    <button type="button" id="batchUndo">تراجع</button>
-    <button type="button" id="batchSkip">تخطي</button>
-    <button type="button" id="batchDelete">حذف الصورة</button>
+   <div id="linkGrid">
+    <div id="linkPhotoPane">
+     <div id="linkViewport"><img id="batchLinkPhoto" alt="صورة الفاتورة الممسوحة"></div>
+     <div id="linkStrip"><span id="linkStripTxt"></span><button type="button" id="linkStripUndo">تراجع</button></div>
+    </div>
+    <div id="linkSide">
+     <div id="linkAssigned"></div>
+     <div id="linkConflict"></div>
+     <div id="linkSearchRow">
+      <input id="batchSearch" type="text" inputmode="numeric" autocomplete="off" placeholder="آخر أرقام الفاتورة + Enter أو الاسم">
+      <button type="button" id="linkAbc" aria-label="تبديل لوحة المفاتيح">أبج</button>
+     </div>
+     <div id="batchDay"></div>
+     <div id="batchResults"></div>
+     <button type="button" class="b-primary" id="linkMobileBtn" disabled>اربط</button>
+     <div class="b-row" id="linkActions">
+      <button type="button" id="batchUndo">تراجع</button>
+      <button type="button" id="batchSkip">تخطٍّ</button>
+      <button type="button" id="batchDelete">حذف الصورة</button>
+     </div>
+     <div class="b-row" id="linkLinkedActions" style="display:none">
+      <button type="button" class="b-primary" id="linkArchiveOne">أرشفة</button>
+      <button type="button" id="linkUnlinkOne">فك الربط</button>
+     </div>
+    </div>
    </div>
   </div>
   <div id="batchStepSummary" style="display:none">
@@ -10861,10 +10842,13 @@ function handleToolAction(tool) {
     $id('batchCount').textContent=count||'';
     ['Capture','Link','Summary','Done'].forEach(s=>{
       $id('batchStep'+s).style.display=(s===step)?'':'none';});
+    if(step!=='Link'){$id('batchCard').classList.remove('link-wide');window.__linkBusy=false;}
   }
   function closeOverlay(){
-    const wasBusy=window.__batchBusy;
+    const wasBusy=window.__batchBusy||window.__linkBusy;
     window.__batchBusy=sessionActive;
+    window.__linkBusy=false;
+    $id('batchCard').classList.remove('link-wide');
     if(wasBusy&&!sessionActive)setTimeout(()=>{if(window.__syncNow)__syncNow();},500);
     overlay.classList.remove('show');
     if(photoUrl){URL.revokeObjectURL(photoUrl);photoUrl=null;}
@@ -10956,7 +10940,15 @@ function handleToolAction(tool) {
     else{closeOverlay();toast('لا توجد فواتير قيد الربط');}
   };
 
-  /* --- شاشة الربط --- */
+  /* --- شاشة الربط الموحدة v20: مسار واحد للدفعة والفردي --- */
+  let linkMode='queue', singleDocId=null;
+  let linkedCount=0, skippedIds=new Set(), lastLinked=null;
+  let inputLock=false, arrowSelNo=null, mobileSelNo=null, renderedNos=[];
+  let zoom={scale:1,x:0,y:0};
+  const isMobileLink=()=>window.matchMedia('(max-width:760px)').matches;
+  const digitsOf=s=>String(s==null?'':s).replace(/[٠-٩۰-۹]/g,d=>String(d.charCodeAt(0)&15)).replace(/\D/g,'');
+  const normQ=s=>String(s==null?'':s).replace(/[٠-٩]/g,d=>String(d.charCodeAt(0)-1632)).toLowerCase()
+    .replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/,/g,'').replace(/\s+/g,' ').trim();
   function currentQueueDoc(){
     while(queueIds.length){
       const d=docs.find(x=>x.id===queueIds[0]);
@@ -10965,103 +10957,389 @@ function handleToolAction(tool) {
     }
     return null;
   }
+  function currentLinkDoc(){
+    if(linkMode==='single')return docs.find(x=>x.id===singleDocId)||null;
+    return currentQueueDoc();
+  }
+  function linkHeader(){
+    const remain=linkMode==='single'?0:queueIds.length;
+    const skipped=[...skippedIds].filter(id=>queueIds.includes(id)).length;
+    $id('batchCount').textContent=linkMode==='single'?''
+      :('رُبط '+linkedCount+' · متخطّى '+skipped+' · متبقٍّ '+remain);
+    $id('batchUndo').disabled=!history.length;
+    $id('batchSkip').disabled=linkMode==='single'||queueIds.length<2;
+  }
+  function resetLinkSession(){
+    history=[]; linkedCount=0; skippedIds=new Set(); lastLinked=null;
+    arrowSelNo=null; mobileSelNo=null; inputLock=false;
+    $id('batchSearch').value='';
+  }
   function openLinkQueue(){
+    linkMode='queue'; singleDocId=null;
     queueIds=sortQueue(docs);
     queueTotal=queueIds.length;
     if(!queueIds.length){toast('لا توجد فواتير قيد الربط');return;}
-    $id('batchSearch').value='';
+    resetLinkSession();
     renderLink();
     if(window.__inv&&__inv.ensureInvoices)
       __inv.ensureInvoices().then(()=>{if($id('batchStepLink').style.display!=='none')renderLinkList();});
   }
-  async function renderLink(){
-    const doc=currentQueueDoc();
-    if(!doc){finishLinking();return;}
-    const pos=queueTotal-queueIds.length+1;
-    showStep('Link','ربط الفواتير',pos+' من '+queueTotal);
-    $id('batchUndo').disabled=!history.length;
-    await setPhoto($id('batchLinkPhoto'),doc);
-    renderLinkList();
+  function openForDoc(docId){
+    const d=docs.find(x=>x.id===docId);
+    if(!d){toast('المستند غير موجود',true);return;}
+    linkMode='single'; singleDocId=docId;
+    queueIds=d.invoice?[]:[docId]; queueTotal=queueIds.length;
+    resetLinkSession();
+    renderLink();
+    if(window.__inv&&__inv.ensureInvoices)
+      __inv.ensureInvoices().then(()=>{if($id('batchStepLink').style.display!=='none')renderLinkList();});
   }
-  function renderLinkList(){
-    const doc=currentQueueDoc(); if(!doc)return;
+  function openHome(){
+    if(unlinkedDocs(docs).length)openLinkQueue();
+    else if(linkedDocs(docs).length)openSummary();
+    else if(window.__inv&&__inv.openSettings)__inv.openSettings();
+  }
+  function applyZoom(){
+    const img=$id('batchLinkPhoto');
+    img.style.transform='translate('+zoom.x+'px,'+zoom.y+'px) scale('+zoom.scale+')';
+    img.style.cursor=zoom.scale>1?'grab':'zoom-in';
+  }
+  async function renderLink(){
+    const doc=currentLinkDoc();
+    if(!doc){finishLinking();return;}
+    window.__linkBusy=true;
+    showStep('Link','ربط الفواتير','');
+    $id('batchCard').classList.add('link-wide');
+    linkHeader();
+    const linked=!!doc.invoice;
+    $id('linkAssigned').style.display=linked?'block':'none';
+    if(linked)$id('linkAssigned').textContent='الفاتورة المرتبطة: '+doc.invoice.no+' — '+doc.invoice.customer+' — الإجمالي '+fmt(doc.invoice.total);
+    $id('linkSearchRow').style.display=linked?'none':'flex';
+    $id('batchDay').style.display=linked?'none':'';
+    $id('batchResults').style.display=linked?'none':'grid';
+    $id('linkMobileBtn').style.display=linked?'none':'';
+    $id('linkActions').style.display=linked?'none':'flex';
+    $id('linkLinkedActions').style.display=linked?'flex':'none';
+    hideConflict();
+    const strip=$id('linkStrip');
+    if(lastLinked&&!linked){
+      $id('linkStripTxt').textContent='رُبطت '+lastLinked.no+' · '+lastLinked.customer+' · '+fmt(lastLinked.total);
+      strip.classList.add('show');
+    }else strip.classList.remove('show');
+    await setPhoto($id('batchLinkPhoto'),doc);
+    applyZoom();
+    if(!linked){renderLinkList(); if(!isMobileLink())setTimeout(()=>{try{$id('batchSearch').focus();}catch(e){}},30);}
+  }
+  function filteredInvoices(){
     const invs=(window.__inv?__inv.invoices():[])||[];
     const archivedSet=window.__inv?__inv.archivedNos:new Set();
+    const linkedNos=new Set(linkedDocs(docs).map(d=>String(d.invoice.no)));
+    const latest=invs.length?invs[0].date:'';
     const q=$id('batchSearch').value.trim();
+    let list;
+    if(!q){
+      list=invs.filter(v=>v.date===latest&&!linkedNos.has(String(v.no))&&!archivedSet.has(String(v.no)));
+    }else if(/^[0-9٠-٩۰-۹\s\-]+$/.test(q)&&digitsOf(q)){
+      const dq=digitsOf(q);
+      list=invs.filter(v=>digitsOf(v.no).endsWith(dq)).slice(0,30);
+    }else{
+      const nq=normQ(q);
+      list=invs.filter(v=>normQ(v.no+' '+v.customer+' '+v.total+' '+v.date).includes(nq)).slice(0,30);
+    }
+    return {invs,archivedSet,linkedNos,latest,q,list};
+  }
+  function renderLinkList(){
+    const doc=currentLinkDoc(); if(!doc||doc.invoice)return;
+    const {invs,archivedSet,linkedNos,latest,q,list}=filteredInvoices();
     if(!invs.length){
       $id('batchDay').textContent='';
-      $id('batchResults').innerHTML='<div style="line-height:1.7">جارٍ تحميل قائمة الفواتير… إن لم تظهر، تأكد من الاتصال ومن إعدادات الربط بـDrive من زر الأرشفة في القائمة الجانبية.</div>';
-      return;
+      $id('batchResults').innerHTML='<div style="line-height:1.7">جارٍ تحميل قائمة الفواتير… إن لم تظهر، تأكد من الاتصال ومن إعدادات الأرشفة في القائمة الجانبية.</div>';
+      renderedNos=[]; return;
     }
-    const latest=invs[0].date;
-    const base=q?invs.filter(v=>(v.no+' '+v.customer+' '+v.total).includes(q)):invs.filter(v=>v.date===latest);
-    const list=q?base.slice(0,30):base;
-    $id('batchDay').textContent=q?'نتائج البحث في كل الأيام':'فواتير آخر يوم في الشيت: '+latest+' ('+base.length+' فاتورة)';
-    if(doc.pages&&doc.pages[0]&&doc.pages[0].autoCropFailed)$id('batchDay').textContent='تنبيه: لم تُقصّ حواف هذه الصورة تلقائيًا، وهي كاملة كما صُوّرت. '+$id('batchDay').textContent;
-    const linkedNos=new Set(linkedDocs(docs).map(d=>String(d.invoice.no)));
+    $id('batchDay').textContent=q?'نتائج البحث في كل الأيام'
+      :('فواتير آخر يوم في الشيت غير المرتبطة: '+latest+' ('+list.length+')');
+    if(doc.pages&&doc.pages[0]&&doc.pages[0].autoCropFailed)
+      $id('batchDay').textContent='تنبيه: لم تُقصّ حواف هذه الصورة تلقائيًا، وهي كاملة كما صُوّرت. '+$id('batchDay').textContent;
+    renderedNos=list.map(v=>String(v.no));
     $id('batchResults').innerHTML=list.map(v=>{
       const archived=archivedSet.has(String(v.no));
       const linked=!archived&&linkedNos.has(String(v.no));
       const badge=archived?'<span class="b-badge">✓ تمت أرشفتها</span>'
         :(linked?'<span class="b-badge">مرتبطة — بانتظار الأرشفة</span>':'');
-      return '<button type="button" data-no="'+esc(v.no)+'"'+(archived?' class="archived"':(linked?' class="linked"':''))+'>'
+      const sel=(arrowSelNo===String(v.no)||mobileSelNo===String(v.no))?' sel':'';
+      const meta=(v.date!==latest?'<bdi dir="ltr">'+esc(v.date)+'</bdi> — ':'')
+        +'الإجمالي <bdi dir="ltr">'+fmt(v.total)+'</bdi>';
+      return '<button type="button" data-no="'+esc(v.no)+'" class="'+(archived?'archived':(linked?'linked':''))+sel+'">'
         +'<b><bdi>'+esc(v.no)+'</bdi></b> — '+esc(v.customer)+badge
-        +'<span class="b-meta"><bdi dir="ltr">'+esc(v.date)+'</bdi> — الإجمالي <bdi dir="ltr">'+fmt(v.total)+'</bdi></span></button>';
-    }).join('')||'<div>لا توجد نتائج.</div>';
+        +'<span class="b-meta">'+meta+'</span></button>';
+    }).join('')||'<div style="line-height:1.7">لا توجد نتائج.</div>';
+    $id('batchResults').classList.toggle('locked',inputLock);
     $id('batchResults').querySelectorAll('button').forEach(btn=>{
-      btn.onclick=()=>linkCurrent(btn.dataset.no);});
+      btn.onclick=()=>{
+        if(inputLock)return;
+        const no=btn.dataset.no;
+        if(isMobileLink()){
+          mobileSelNo=no; arrowSelNo=null;
+          const b=$id('linkMobileBtn'); b.disabled=false; b.textContent='اربط '+no;
+          renderLinkList();
+        }else linkCurrent(no,doc.id);
+      };});
+    if(window.__inv&&__inv.syncArchived)__inv.syncArchived(list);
+    linkHeader();
   }
-  async function linkCurrent(no){
-    const doc=currentQueueDoc(); if(!doc)return;
+  function hideConflict(){
+    const c=$id('linkConflict'); c.classList.remove('show'); c.innerHTML='';
+  }
+  function askConflict(kind,no,other){
+    return new Promise(resolve=>{
+      const c=$id('linkConflict');
+      const title=kind==='archived'
+        ?('الفاتورة '+no+' مؤرشفة مسبقًا. هل هذه الصورة مكررة أم ربط جديد؟')
+        :('الفاتورة '+no+' مرتبطة بصورة أخرى. ماذا تريد؟');
+      c.innerHTML='<div style="font-weight:800">'+esc(title)+'</div>'
+        +(other?'<img id="linkConflictImg" alt="الصورة المرتبطة حاليًا">':'')
+        +'<div class="b-row"><button type="button" data-choice="replace">استبدال</button></div>'
+        +'<div class="b-row"><button type="button" data-choice="delete">حذف الجديدة لأنها مكررة</button></div>'
+        +'<div class="b-row"><button type="button" data-choice="cancel">إلغاء</button></div>';
+      c.classList.add('show');
+      if(other){
+        const p=other.pages&&other.pages[0];
+        if(p)getBlob(p.srcId).then(blob=>{
+          if(blob){const img=$id('linkConflictImg'); if(img)img.src=URL.createObjectURL(blob);}
+        }).catch(()=>{});
+      }
+      c.querySelectorAll('button').forEach(b=>b.onclick=()=>{hideConflict();resolve(b.dataset.choice);});
+    });
+  }
+  async function snapshotDoc(doc){
+    const blobs=[];
+    for(const pg of (doc.pages||[])){
+      for(const id of [pg.srcId,pg.origSrcId,'th_'+pg.id].filter(Boolean)){
+        try{const b=await getBlob(id); if(b)blobs.push({id,blob:b});}catch(e){}
+      }
+    }
+    return {doc:JSON.parse(JSON.stringify(doc)),blobs};
+  }
+  async function deleteCurrentUndoable(doc){
+    const snap=await snapshotDoc(doc);
+    history.push({type:'delete',snap});
+    queueIds=queueIds.filter(id=>id!==doc.id);
+    skippedIds.delete(doc.id);
+    await deleteDocFully(doc);
+    refreshHome();
+  }
+  async function linkCurrent(no,docIdAtStart){
+    if(inputLock)return;
+    const doc=currentLinkDoc();
+    if(!doc||doc.invoice||doc.id!==docIdAtStart)return;
     const invs=(window.__inv?__inv.invoices():[])||[];
     const inv=invs.find(v=>String(v.no)===String(no)); if(!inv)return;
     const archivedSet=window.__inv?__inv.archivedNos:new Set();
     const decision=linkDecision(no,docs,archivedSet,doc.id);
     let other=null;
-    if(decision==='archived'){
-      if(!confirm('الفاتورة '+no+' مؤرشفة مسبقًا. هل تريد ربطها مرة أخرى؟'))return;
-    }else if(decision==='other'){
-      other=docs.find(d=>d.invoice&&!d.archived&&String(d.invoice.no)===String(no)&&d.id!==doc.id);
-      if(!confirm('الفاتورة '+no+' مرتبطة بمستند آخر. هل تريد نقل الربط إلى هذه الصورة؟'))return;
+    if(decision!=='ok'){
+      inputLock=true; renderLinkList();
+      other=decision==='other'
+        ?docs.find(d=>d.invoice&&!d.archived&&String(d.invoice.no)===String(no)&&d.id!==doc.id):null;
+      const choice=await askConflict(decision,no,other);
+      if(choice==='cancel'){inputLock=false;renderLinkList();return;}
+      if(choice==='delete'){
+        await deleteCurrentUndoable(doc);
+        lastLinked=null;
+        await renderLink();
+        setTimeout(()=>{inputLock=false;renderLinkList();},300);
+        return;
+      }
+      // replace: fall through
     }
+    inputLock=true;
+    const t0=Date.now();
+    $id('batchResults').classList.add('locked');
     if(other){const prevInv=other.invoice; other.invoice=null; await saveDoc(other);
-      history.push({docId:doc.id,otherId:other.id,prevInv});}
-    else history.push({docId:doc.id,otherId:null,prevInv:null});
+      history.push({type:'link',docId:doc.id,otherId:other.id,prevInv});}
+    else history.push({type:'link',docId:doc.id,otherId:null,prevInv:null});
     doc.invoice=inv; await saveDoc(doc);
+    linkedCount++;
+    lastLinked={docId:doc.id,no:inv.no,customer:inv.customer,total:inv.total};
     queueIds=queueIds.filter(id=>id!==doc.id);
-    toast('تم الربط بالفاتورة '+no+' ✓');
+    skippedIds.delete(doc.id);
+    arrowSelNo=null; mobileSelNo=null;
+    $id('batchSearch').value='';
+    const mb=$id('linkMobileBtn'); mb.disabled=true; mb.textContent='اربط';
     refreshHome();
-    renderLink();
+    await renderLink();
+    const wait=Math.max(0,300-(Date.now()-t0));
+    setTimeout(()=>{inputLock=false;const r=$id('batchResults');if(r)r.classList.remove('locked');},wait);
   }
   function finishLinking(){
-    if(linkedDocs(docs).length)openSummary();
-    else{closeOverlay();toast('لا توجد فواتير مرتبطة');}
+    window.__linkBusy=false;
+    $id('batchCard').classList.remove('link-wide');
+    if(linkMode==='queue'&&linkedDocs(docs).length)openSummary();
+    else{closeOverlay(); if(linkMode==='queue')toast('لا توجد فواتير مرتبطة');}
   }
-  $id('batchSearch').oninput=renderLinkList;
-  $id('batchLinkPhoto').onclick=e=>e.currentTarget.classList.toggle('big');
-  $id('batchCapPhoto').onclick=e=>e.currentTarget.classList.toggle('big');
-  $id('batchSkip').onclick=()=>{
-    if(queueIds.length<2){toast('لا توجد صورة أخرى للتخطي إليها');return;}
-    queueIds=rotateSkip(queueIds);
-    renderLink();
-  };
-  $id('batchUndo').onclick=async()=>{
+  async function undoLink(){
+    if(inputLock)return;
     const h=history.pop(); if(!h)return;
-    const doc=docs.find(x=>x.id===h.docId);
-    if(doc){doc.invoice=null;await saveDoc(doc);
-      if(!queueIds.includes(doc.id))queueIds.unshift(doc.id);
-      if(queueTotal<queueIds.length)queueTotal=queueIds.length;}
-    if(h.otherId){const other=docs.find(x=>x.id===h.otherId);
-      if(other){other.invoice=h.prevInv;await saveDoc(other);}}
+    if(h.type==='delete'){
+      for(const b of h.snap.blobs){try{await putBlob(b.id,b.blob);}catch(e){}}
+      if(!docs.some(d=>d.id===h.snap.doc.id))docs.unshift(h.snap.doc);
+      const doc=docs.find(d=>d.id===h.snap.doc.id);
+      try{await saveDoc(doc);}catch(e){}
+      if(linkMode==='queue'&&!queueIds.includes(doc.id))queueIds.unshift(doc.id);
+      if(linkMode==='single')singleDocId=doc.id;
+      renderLibrary(); refreshHome();
+    }else{
+      const doc=docs.find(x=>x.id===h.docId);
+      if(doc){doc.invoice=null;await saveDoc(doc);
+        if(linkMode==='queue'&&!queueIds.includes(doc.id))queueIds.unshift(doc.id);
+        if(linkMode==='single')singleDocId=doc.id;}
+      if(h.otherId){
+        const other=docs.find(x=>x.id===h.otherId);
+        if(other){other.invoice=h.prevInv;await saveDoc(other);}
+      }
+      if(linkedCount>0)linkedCount--;
+      if(lastLinked&&lastLinked.docId===h.docId)lastLinked=null;
+      refreshHome();
+    }
+    arrowSelNo=null; mobileSelNo=null;
+    await renderLink();
+  }
+  function skipLink(){
+    if(inputLock||linkMode!=='queue'||queueIds.length<2)return;
+    skippedIds.add(queueIds[0]);
+    queueIds=rotateSkip(queueIds);
+    arrowSelNo=null; mobileSelNo=null;
+    $id('batchSearch').value='';
+    renderLink();
+  }
+  function onLinkEnter(e){
+    if(inputLock||e.repeat)return;
+    const doc=currentLinkDoc(); if(!doc||doc.invoice)return;
+    if(arrowSelNo){linkCurrent(arrowSelNo,doc.id);return;}
+    const q=$id('batchSearch').value.trim();
+    if(!q)return;
+    if(/^[0-9٠-٩۰-۹\s\-]+$/.test(q)){
+      const dq=digitsOf(q);
+      if(dq.length<3)return;
+      const invs=(window.__inv?__inv.invoices():[])||[];
+      let hits=invs.filter(v=>digitsOf(v.no).endsWith(dq));
+      const exact=hits.filter(v=>digitsOf(v.no)===dq);
+      if(exact.length===1)hits=exact;
+      if(hits.length===1){linkCurrent(hits[0].no,doc.id);return;}
+      if(hits.length>1)toast('توجد '+hits.length+' فواتير تنتهي بهذه الأرقام، اختر بالأسهم ثم Enter',true);
+      else toast('لا توجد فاتورة تنتهي بهذه الأرقام',true);
+      return;
+    }
+    if(renderedNos.length===1)linkCurrent(renderedNos[0],doc.id);
+    else if(renderedNos.length>1)toast('اختر بالأسهم ثم Enter',true);
+  }
+  $id('batchSearch').addEventListener('input',()=>{
+    arrowSelNo=null; mobileSelNo=null;
+    const mb=$id('linkMobileBtn'); mb.disabled=true; mb.textContent='اربط';
+    renderLinkList();
+  });
+  $id('batchSearch').addEventListener('keydown',e=>{
+    if(e.key==='Enter'){e.preventDefault();onLinkEnter(e);}
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+      e.preventDefault();
+      if(!renderedNos.length)return;
+      let i=renderedNos.indexOf(arrowSelNo);
+      i=e.key==='ArrowDown'?Math.min(renderedNos.length-1,i+1):Math.max(0,i<0?0:i-1);
+      arrowSelNo=renderedNos[i]; mobileSelNo=null;
+      renderLinkList();
+      const btn=$id('batchResults').querySelector('[data-no="'+CSS.escape(arrowSelNo)+'"]');
+      if(btn)btn.scrollIntoView({block:'nearest'});
+    }
+  });
+  document.addEventListener('keydown',e=>{
+    if($id('batchStepLink').style.display==='none'||!overlay.classList.contains('show'))return;
+    if(e.key==='PageDown'){e.preventDefault();skipLink();}
+    else if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'&&!$id('batchSearch').value){
+      e.preventDefault();undoLink();
+    }
+  });
+  $id('linkAbc').onclick=()=>{
+    const inp=$id('batchSearch');
+    const numeric=inp.getAttribute('inputmode')==='numeric';
+    inp.setAttribute('inputmode',numeric?'text':'numeric');
+    $id('linkAbc').textContent=numeric?'123':'أبج';
+    inp.focus();
+  };
+  $id('linkMobileBtn').onclick=()=>{
+    const doc=currentLinkDoc();
+    if(doc&&mobileSelNo)linkCurrent(mobileSelNo,doc.id);
+  };
+  $id('batchSkip').onclick=skipLink;
+  $id('batchUndo').onclick=undoLink;
+  $id('linkStripUndo').onclick=undoLink;
+  $id('batchDelete').onclick=async()=>{
+    if(inputLock)return;
+    const doc=currentLinkDoc(); if(!doc)return;
+    if(!confirm('حذف هذه الصورة؟ يمكن التراجع من زر «تراجع».'))return;
+    inputLock=true;
+    await deleteCurrentUndoable(doc);
+    lastLinked=null;
+    await renderLink();
+    setTimeout(()=>{inputLock=false;},300);
+  };
+  $id('linkUnlinkOne').onclick=async()=>{
+    const doc=currentLinkDoc(); if(!doc||!doc.invoice)return;
+    const no=doc.invoice.no;
+    history.push({type:'link',docId:doc.id,otherId:null,prevInv:null});
+    doc.invoice=null; await saveDoc(doc);
+    if(linkedCount>0)linkedCount--;
+    lastLinked=null;
+    queueIds=[doc.id];
     refreshHome();
+    toast('تم فك الربط بالفاتورة '+no+' ✓');
     renderLink();
   };
-  $id('batchDelete').onclick=async()=>{
-    const doc=currentQueueDoc(); if(!doc)return;
-    if(!confirm('حذف هذه الصورة نهائيًا؟'))return;
-    queueIds=queueIds.filter(id=>id!==doc.id);
-    await deleteDocFully(doc);
-    renderLink();
+  $id('linkArchiveOne').onclick=async()=>{
+    const doc=currentLinkDoc(); if(!doc||!doc.invoice)return;
+    const btn=$id('linkArchiveOne'); btn.disabled=true;
+    try{
+      toast('جارٍ الأرشفة على Drive…');
+      const r=await __inv.archiveDoc(doc);
+      toast(r.kept?('موجودة مسبقًا في الأرشيف، واحتُفظ بالنسخة المحلية: '+r.name)
+        :(r.exists?'موجودة مسبقًا في الأرشيف: ':'تمت الأرشفة ✓ ')+r.name);
+      if(!r.kept)closeOverlay(); else renderLink();
+    }catch(e){toast('تعذّرت الأرشفة: '+e.message,true);}
+    finally{btn.disabled=false;}
+  };
+  /* تكبير الصورة: عجلة، نقرتان، سحب؛ ويُحفظ الوضع للصورة التالية */
+  (function(){
+    const vp=$id('linkViewport'), img=$id('batchLinkPhoto');
+    vp.addEventListener('wheel',e=>{
+      e.preventDefault();
+      const f=e.deltaY<0?1.15:1/1.15;
+      zoom.scale=Math.min(5,Math.max(1,zoom.scale*f));
+      if(zoom.scale===1){zoom.x=0;zoom.y=0;}
+      applyZoom();
+    },{passive:false});
+    vp.addEventListener('dblclick',e=>{
+      e.preventDefault();
+      if(zoom.scale>1){zoom={scale:1,x:0,y:0};}
+      else zoom.scale=2;
+      applyZoom();
+    });
+    let drag=null;
+    vp.addEventListener('pointerdown',e=>{
+      if(zoom.scale<=1)return;
+      drag={x:e.clientX-zoom.x,y:e.clientY-zoom.y};
+      vp.setPointerCapture(e.pointerId);
+    });
+    vp.addEventListener('pointermove',e=>{
+      if(!drag)return;
+      zoom.x=e.clientX-drag.x; zoom.y=e.clientY-drag.y;
+      applyZoom();
+    });
+    vp.addEventListener('pointerup',()=>{drag=null;});
+    vp.addEventListener('pointercancel',()=>{drag=null;});
+  })();
+  window.__link={
+    openQueue:openLinkQueue, openForDoc, openHome,
+    isOpen:()=>overlay.classList.contains('show')&&$id('batchStepLink').style.display!=='none',
+    refreshList:()=>{if(window.__link.isOpen())renderLinkList();}
   };
 
   /* --- شاشة الملخص والأرشفة --- */
@@ -11075,8 +11353,14 @@ function handleToolAction(tool) {
     const listEl=$id('batchSummaryList');
     listEl.innerHTML=linked.map(d=>'<div class="b-sum"><img alt="" data-thumb="'+esc(d.id)+'">'
       +'<div class="b-sum-txt"><b><bdi>'+esc(d.invoice.no)+'</bdi></b> — '+esc(d.invoice.customer)
-      +'<span class="b-meta" style="display:block;opacity:.72">الإجمالي <bdi dir="ltr">'+fmt(d.invoice.total)+'</bdi> — <bdi dir="ltr">'+esc(d.invoice.date)+'</bdi></span></div></div>').join('')
+      +'<span class="b-meta" style="display:block;opacity:.72">الإجمالي <bdi dir="ltr">'+fmt(d.invoice.total)+'</bdi> — <bdi dir="ltr">'+esc(d.invoice.date)+'</bdi></span></div>'
+      +'<button type="button" class="b-unlink" data-unlink="'+esc(d.id)+'">فك</button></div>').join('')
       ||'<div style="line-height:1.7">لا توجد فواتير مرتبطة بعد.</div>';
+    listEl.querySelectorAll('[data-unlink]').forEach(b=>b.onclick=async()=>{
+      const d=docs.find(x=>x.id===b.dataset.unlink); if(!d||!d.invoice)return;
+      const no=d.invoice.no; d.invoice=null; await saveDoc(d);
+      refreshHome(); toast('تم فك الربط بالفاتورة '+no+' ✓'); openSummary();
+    });
     for(const d of linked){
       const img=listEl.querySelector('[data-thumb="'+CSS.escape(d.id)+'"]');
       const p=d.pages&&d.pages[0]; if(!img||!p)continue;
@@ -11087,7 +11371,7 @@ function handleToolAction(tool) {
     $id('batchCompleteRow').style.display=unlinked?'':'none';
     const btn=$id('batchArchiveAll');
     btn.disabled=!linked.length||archiving;
-    btn.textContent=linked.length===1?'أرشفة الآن':'أرشفة الكل ـ '+linked.length;
+    btn.textContent=linked.length===1?'أرشفة فاتورة واحدة':'أرشفة '+linked.length+' فاتورة';
     $id('batchBack').disabled=archiving;
     $id('batchComplete').disabled=archiving;
   }
@@ -11133,7 +11417,7 @@ function handleToolAction(tool) {
   if(bhScan)bhScan.onclick=startSession;
   if(bhQueue)bhQueue.onclick=()=>{
     if(!unlinkedDocs(docs).length){toast('لا توجد فواتير قيد الربط');return;}
-    history=[]; openLinkQueue();
+    openLinkQueue();
   };
   if(bhArchive)bhArchive.onclick=openSummary;
 })();
@@ -11260,7 +11544,7 @@ function handleToolAction(tool) {
 var vendorBase;
 try { vendorBase = new URL('vendor/', location.href).href; } catch(e){ vendorBase = 'vendor/'; }
 /* تخزين صريح لملفات vendor من الصفحة: طلبات Worker الكبيرة لا تُخزَّن دائمًا */
-var VENDOR_CACHE='invoice-archive-v19-20261231-inkgate';
+var VENDOR_CACHE='invoice-archive-v20-20261231-linking';
 var vendorCached={};
 function cacheVendorFiles(list){
  if(!window.caches||!window.fetch) return Promise.resolve();
