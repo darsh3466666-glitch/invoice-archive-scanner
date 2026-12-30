@@ -7226,6 +7226,7 @@ if ($("#btnMergeImportMore")) {
             const pages = [];
             for (const f of imgs) pages.push(newPage(await fileToStoredBlob(f)));
             const td = newDoc(imgs.length === 1 ? baseName(imgs[0].name) : stampName(), pages);
+            if (typeof window.__enqueueQuad === "function") pages.forEach(pg => window.__enqueueQuad(pg));
             mergeTempDocs.push(td);
             mergeOrder.push(td.id);
           }
@@ -7495,13 +7496,43 @@ if ($("#toolPickOverlay")) $("#toolPickOverlay").addEventListener("click", e => 
 let camTarget = null;
 let batchInvoiceMode = true; // كل صورة فاتورة مستقلة دائمًا
 
+let camWatch = null;
 function openCamera(targetDoc) {
   camTarget = targetDoc || null;
   const input = $("#nativeCamInput");
-  if (input) input.click();
+  const fallback = () => {
+    const f = $("#imgOnlyInput") || $("#fileInput");
+    if (f) f.click();
+  };
+  if (!input) {
+    toast("تعذّر فتح الكاميرا — اختر الصورة من هنا", true);
+    fallback();
+    return;
+  }
+  toast("جارٍ فتح الكاميرا…");
+  /* بعض أجهزة أندرويد تفشل صامتًا مع capture عند غياب إذن/تطبيق كاميرا:
+     إن لم يغادر التركيز الصفحة سريعًا نعلن السبب ونفتح اختيار الصور. */
+  let opened = false;
+  const mark = () => { opened = true; };
+  window.addEventListener("blur", mark, { once: true });
+  document.addEventListener("visibilitychange", mark, { once: true });
+  input.addEventListener("cancel", mark, { once: true });
+  input.addEventListener("change", mark, { once: true });
+  clearTimeout(camWatch);
+  camWatch = setTimeout(() => {
+    if (opened) return;
+    toast("لم تُفتح الكاميرا. تأكد من إذن الكاميرا لمتصفح كروم، أو اختر الصورة من هنا", true);
+    fallback();
+  }, 1500);
+  try { input.click(); }
+  catch (e) {
+    opened = true; clearTimeout(camWatch);
+    toast("تعذّر فتح الكاميرا — اختر الصورة من هنا", true);
+    fallback();
+  }
 }
 
-if ($("#btnScan")) $("#btnScan").onclick = () => openCamera(null);
+if ($("#btnScan")) $("#btnScan").onclick = () => { if (typeof window.__startScanSession === "function") window.__startScanSession(); else openCamera(null); };
 if ($("#btnScanAdd")) $("#btnScanAdd").onclick = () => openCamera(current());
 if ($("#nativeCamInput")) {
   $("#nativeCamInput").onchange = async e => {
@@ -9942,7 +9973,8 @@ function handleToolAction(tool) {
               p.srcId=warpedSrc; p.rotation=0; p.crop={t:0,b:0,r:0,l:0}; p.filter='magic'; p.autoCropFailed=false;
               if(typeof invalidatePageThumb==='function')invalidatePageThumb(p.id);
               n++; touched=true;
-            } else { p.autoCropFailed=!q; if(!q&&typeof toast==='function') toast((typeof window.__quadReasonText==='function')?window.__quadReasonText(p._quadReason):'لم تتم التسوية التلقائية — الصورة كاملة كما هي',true); }
+            } else if(p._quadState==='pending'){ /* مؤجل لطابور ما بعد الجلسة: ليس رفضًا */ }
+            else { p.autoCropFailed=!q; if(!q&&typeof toast==='function') toast((typeof window.__quadReasonText==='function')?window.__quadReasonText(p._quadReason):'لم تتم التسوية التلقائية — الصورة كاملة كما هي',true); }
           }
         }catch(e){ p.autoCropFailed=true; }
         try{
@@ -9963,7 +9995,7 @@ function handleToolAction(tool) {
         await saveDoc(doc);
         if(currentId===doc.id&&typeof renderPages==='function')renderPages();
         if(typeof renderLibrary==='function')renderLibrary();
-        toast(deskewed?'قُصّت وسُوّيت زاوية الورقة تلقائيًا ✓':'قُصّت وسُوّيت الحواف تلقائيًا ✓');
+        if(n||deskewed)toast(deskewed?'قُصّت وسُوّيت زاوية الورقة تلقائيًا ✓':'قُصّت وسُوّيت الحواف تلقائيًا ✓');
       }
     }
     return d;
@@ -10069,7 +10101,7 @@ function handleToolAction(tool) {
     <span id="syncStatusModal" style="flex:1;font-size:.92rem;opacity:.8">بانتظار الاتصال</span>
     <button type="button" id="syncNowBtn" style="flex:0 0 auto;min-height:44px;padding:6px 14px;font-weight:700;border-radius:10px">مزامنة الآن</button>
   </div>
-  <div style="font-size:.82rem;opacity:.6;text-align:center">إصدار شاشة الربط الموحدة — 2026-12-31 (v20)</div>
+  <div style="font-size:.82rem;opacity:.6;text-align:center">إصدار إصلاح قص المسح الطازج — 2026-12-31 (v21)</div>
  </div>
 </div>
 <script>
@@ -10599,7 +10631,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261231-v20';
+  const APP_VERSION = '20261231-v21';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
@@ -10764,6 +10796,7 @@ function handleToolAction(tool) {
      <div class="b-row" id="linkActions">
       <button type="button" id="batchUndo">تراجع</button>
       <button type="button" id="batchSkip">تخطٍّ</button>
+      <button type="button" id="linkRecrop" style="display:none">إعادة القص</button>
       <button type="button" id="batchDelete">حذف الصورة</button>
      </div>
      <div class="b-row" id="linkLinkedActions" style="display:none">
@@ -11021,6 +11054,8 @@ function handleToolAction(tool) {
     $id('linkActions').style.display=linked?'none':'flex';
     $id('linkLinkedActions').style.display=linked?'flex':'none';
     hideConflict();
+    const _pg=doc.pages&&doc.pages[0];
+    $id('linkRecrop').style.display=(!linked&&_pg&&_pg.autoCropFailed&&_pg._quadState!=='pending')?'':'none';
     const strip=$id('linkStrip');
     if(lastLinked&&!linked){
       $id('linkStripTxt').textContent='رُبطت '+lastLinked.no+' · '+lastLinked.customer+' · '+fmt(lastLinked.total);
@@ -11048,18 +11083,26 @@ function handleToolAction(tool) {
     }
     return {invs,archivedSet,linkedNos,latest,q,list};
   }
+  function cropNote(doc){
+    const pg=doc&&doc.pages&&doc.pages[0]; if(!pg)return '';
+    if(pg._quadState==='pending')return 'جارٍ قصّ حواف الصورة وتسويتها تلقائيًا…';
+    if(pg.autoCropFailed)return (typeof window.__quadReasonText==='function')
+      ?window.__quadReasonText(pg._quadReason)
+      :'لم تتم التسوية التلقائية — الصورة كاملة كما هي';
+    return '';
+  }
   function renderLinkList(){
     const doc=currentLinkDoc(); if(!doc||doc.invoice)return;
     const {invs,archivedSet,linkedNos,latest,q,list}=filteredInvoices();
     if(!invs.length){
-      $id('batchDay').textContent='';
+      $id('batchDay').textContent=cropNote(doc);
       $id('batchResults').innerHTML='<div style="line-height:1.7">جارٍ تحميل قائمة الفواتير… إن لم تظهر، تأكد من الاتصال ومن إعدادات الأرشفة في القائمة الجانبية.</div>';
       renderedNos=[]; return;
     }
     $id('batchDay').textContent=q?'نتائج البحث في كل الأيام'
       :('فواتير آخر يوم في الشيت غير المرتبطة: '+latest+' ('+list.length+')');
-    if(doc.pages&&doc.pages[0]&&doc.pages[0].autoCropFailed)
-      $id('batchDay').textContent='تنبيه: لم تُقصّ حواف هذه الصورة تلقائيًا، وهي كاملة كما صُوّرت. '+$id('batchDay').textContent;
+    const _cn=cropNote(doc);
+    if(_cn)$id('batchDay').textContent=_cn+' '+$id('batchDay').textContent;
     renderedNos=list.map(v=>String(v.no));
     $id('batchResults').innerHTML=list.map(v=>{
       const archived=archivedSet.has(String(v.no));
@@ -11269,6 +11312,40 @@ function handleToolAction(tool) {
     const doc=currentLinkDoc();
     if(doc&&mobileSelNo)linkCurrent(mobileSelNo,doc.id);
   };
+  window.__onQuadDone=function(page){
+    if(!overlay.classList.contains('show'))return;
+    const doc=currentLinkDoc();
+    if($id('batchStepLink').style.display!=='none'&&doc&&doc.pages&&doc.pages.indexOf(page)>=0){renderLink();return;}
+    if($id('batchStepCapture').style.display!=='none'){
+      const last=docs.find(x=>x.id===sessionIds[sessionIds.length-1]);
+      if(last&&last.pages&&last.pages.indexOf(page)>=0)showCapture(last);
+    }
+  };
+  $id('linkRecrop').onclick=async()=>{
+    const doc=currentLinkDoc(); if(!doc||doc.invoice)return;
+    const pg=doc.pages&&doc.pages[0]; if(!pg)return;
+    const btn=$id('linkRecrop'); btn.disabled=true; btn.textContent='جارٍ القص…';
+    const curSrc=pg.srcId;
+    if(pg.origSrcId)pg.srcId=pg.origSrcId;
+    try{
+      const q=(typeof window.__autoModelQuad==='function')?await window.__autoModelQuad(pg):null;
+      if(q&&q.needsWarp&&typeof warpPagePerspective==='function'){
+        const w=await warpPagePerspective(pg,q.pts);
+        if(!pg.origSrcId)pg.origSrcId=curSrc;
+        pg.srcId=w; pg.rotation=0; pg.crop={t:0,b:0,r:0,l:0}; pg.filter='magic';
+        pg.autoCropFailed=false; pg._quadState='applied';
+        if(typeof invalidatePageThumb==='function')invalidatePageThumb(pg.id);
+        await saveDoc(doc); toast('قُصّت وسُوّيت الحواف تلقائيًا ✓');
+      }else{
+        pg.srcId=curSrc; pg.autoCropFailed=!q; if(q)pg._quadState='full';
+        await saveDoc(doc);
+        toast(q?'الصورة تملأ الإطار، لا حاجة للقص'
+          :((typeof window.__quadReasonText==='function')?window.__quadReasonText(pg._quadReason):'لم تتم التسوية التلقائية — الصورة كاملة كما هي'),!q);
+      }
+    }catch(e){ pg.srcId=curSrc; toast('تعذّر إعادة القص — الصورة كاملة كما هي',true); }
+    btn.disabled=false; btn.textContent='إعادة القص';
+    renderLink();
+  };
   $id('batchSkip').onclick=skipLink;
   $id('batchUndo').onclick=undoLink;
   $id('linkStripUndo').onclick=undoLink;
@@ -11414,6 +11491,7 @@ function handleToolAction(tool) {
 
   /* --- ربط أزرار الرئيسية --- */
   const bhScan=$id('bhScan'),bhQueue=$id('bhQueue'),bhArchive=$id('bhArchive');
+  window.__startScanSession=startSession;
   if(bhScan)bhScan.onclick=startSession;
   if(bhQueue)bhQueue.onclick=()=>{
     if(!unlinkedDocs(docs).length){toast('لا توجد فواتير قيد الربط');return;}
@@ -11544,7 +11622,7 @@ function handleToolAction(tool) {
 var vendorBase;
 try { vendorBase = new URL('vendor/', location.href).href; } catch(e){ vendorBase = 'vendor/'; }
 /* تخزين صريح لملفات vendor من الصفحة: طلبات Worker الكبيرة لا تُخزَّن دائمًا */
-var VENDOR_CACHE='invoice-archive-v20-20261231-linking';
+var VENDOR_CACHE='invoice-archive-v21-20261231-freshscan';
 var vendorCached={};
 function cacheVendorFiles(list){
  if(!window.caches||!window.fetch) return Promise.resolve();
@@ -11910,6 +11988,7 @@ setInterval(async function(){
      else { page._quadState='rejected'; page.autoCropFailed=true; if(typeof toast==='function') toast(quadReasonText(page._quadReason),true); }
    } else if(page._quadState==='pending') page._quadState='manual';
  }catch(e){ page._quadState='rejected'; page._quadReason=page._quadReason||'load'; if(typeof toast==='function') toast(quadReasonText(page._quadReason),true); }
+ if(typeof window.__onQuadDone==='function'){try{window.__onQuadDone(page);}catch(e){}}
  quadProcessing=false;
 },1000);
 if(v16QuadDetect){
@@ -11952,7 +12031,7 @@ if(v16QuadDetect){
  window.__inkOutsideQuad=inkOutsideQuad;
  window.__quadGate=quadGate; window.__quadResult=quadResult;
  window.__quadQueue=quadQueue; window.__v16QuadDetect=v16QuadDetect; window.__autoModelQuad=autoModelQuad;
- window.__quadReasonText=quadReasonText;
+ window.__quadReasonText=quadReasonText; window.__enqueueQuad=enqueueQuad;
 }
 
 /* ---------- الدفعة 2: OpenCV.js ---------- */
