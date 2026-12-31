@@ -2556,7 +2556,7 @@ video.cam { width: 100%; border-radius: 12px; background: #000; max-height: 58vh
           <div class="recent-title-wrap">
             <h1 id="recentTitle">الأخيرة</h1>
             <p class="sub" id="libSub"></p>
-            <div id="appVersionHome" style="font-size:.78rem;opacity:.55">الإصدار v22</div>
+            <div id="appVersionHome" style="font-size:.78rem;opacity:.55">الإصدار v23</div>
           </div>
           <div class="recent-controls">
             <div class="viewmode-group" role="group" aria-label="طريقة العرض">
@@ -10103,7 +10103,7 @@ function handleToolAction(tool) {
     <button type="button" id="syncNowBtn" style="flex:0 0 auto;min-height:44px;padding:6px 14px;font-weight:700;border-radius:10px">مزامنة الآن</button>
   </div>
   <div class="row" style="align-items:center">
-    <span id="appVersionLabel" style="flex:1;font-size:.9rem;opacity:.85">الإصدار الحالي: v22 — 2026-12-31</span>
+    <span id="appVersionLabel" style="flex:1;font-size:.9rem;opacity:.85">الإصدار الحالي: v23 — 2026-12-31</span>
     <button type="button" id="checkUpdateBtn" style="flex:0 0 auto;min-height:44px;padding:6px 14px;font-weight:700;border-radius:10px">التحقق من التحديثات</button>
   </div>
  </div>
@@ -10635,7 +10635,7 @@ function handleToolAction(tool) {
   })(8);
 
   // تسجيل Service Worker فقط على https أو localhost حتى لا ينكسر فتح الملف المحلي
-  const APP_VERSION = '20261231-v22';
+  const APP_VERSION = '20261231-v23';
   const IS_WEB = (location.protocol==='https:'||location.hostname==='localhost'||location.hostname==='127.0.0.1');
   if('serviceWorker' in navigator&&IS_WEB){
     window.addEventListener('load',()=>{navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(reg=>{try{reg.update();}catch(e){}}).catch(()=>{});});
@@ -10918,6 +10918,7 @@ function handleToolAction(tool) {
   let sessionActive=false, sessionIds=[], awaitingCapture=false, importing=false, captureSeq=0;
   let queueIds=[], queueTotal=0, history=[];
   let photoUrl=null, thumbUrls=[], archiving=false;
+  const photoCache=new Map(); let photoSeq=0; // معاينة نهائية بالفلتر، مخزنة بتوقيع الصفحة
 
   const overlay=$id('batchOverlay');
   function showStep(step,title,count){
@@ -10935,16 +10936,37 @@ function handleToolAction(tool) {
     $id('batchCard').classList.remove('link-wide');
     if(wasBusy&&!sessionActive)setTimeout(()=>{if(window.__syncNow)__syncNow();},500);
     overlay.classList.remove('show');
-    if(photoUrl){URL.revokeObjectURL(photoUrl);photoUrl=null;}
+    if(photoUrl&&![...photoCache.values()].includes(photoUrl))URL.revokeObjectURL(photoUrl);
+    photoUrl=null;
     thumbUrls.forEach(u=>URL.revokeObjectURL(u)); thumbUrls=[];
     refreshHome();
   }
   async function setPhoto(imgEl,doc){
-    if(photoUrl){URL.revokeObjectURL(photoUrl);photoUrl=null;}
+    const seq=++photoSeq;
     imgEl.removeAttribute('src'); imgEl.classList.remove('big');
     const p=doc&&doc.pages&&doc.pages[0]; if(!p)return;
-    try{const blob=await getBlob(p.srcId);
-      if(blob){photoUrl=URL.createObjectURL(blob);imgEl.src=photoUrl;}}catch(e){}
+    // المعاينة = الصفحة النهائية التي ستُؤرشف: قص + فلتر «ألوان محسّنة» عبر processPage نفسه
+    const sig=[p.srcId,p.filter||'',p.rotation||0,JSON.stringify(p.crop||{}),
+      p.brightness||0,p.contrast||0,p._quadState||''].join('|');
+    try{
+      let url=photoCache.get(sig);
+      if(!url){
+        let blob=null;
+        try{const cv=await processPage(p,2000);
+          blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',0.9));}catch(e){}
+        if(!blob)blob=await getBlob(p.srcId); // رجوع للخام عند فشل المعالجة فقط
+        if(!blob)return;
+        url=URL.createObjectURL(blob);
+        photoCache.set(sig,url);
+        while(photoCache.size>8){
+          const k=photoCache.keys().next().value; if(k===sig)break;
+          const u=photoCache.get(k); photoCache.delete(k);
+          if(u!==photoUrl)URL.revokeObjectURL(u);
+        }
+      }
+      if(seq!==photoSeq)return; // تغيّرت الصورة أثناء المعالجة
+      photoUrl=url; imgEl.src=url;
+    }catch(e){}
   }
   async function deleteDocFully(doc){
     const cands=(typeof docBlobCandidates==='function')?docBlobCandidates(doc):(doc.pages||[]).flatMap(pg=>[pg.srcId,pg.origSrcId,'th_'+pg.id].filter(Boolean));
